@@ -155,7 +155,10 @@ def generate_with_review(
     for n in range(1, rounds + 1):
         flags = [f for f in result_flags(full_review(result.page, extraction, rules, product)) if fixable(f)]
         signatures = _signatures(flags)
-        to_send = sorted(k for k, sig in signatures.items() if already_sent.get(k) != sig)
+        only_ai = {k for k, sig in signatures.items() if all(src == "AI" for src, _, _ in sig)}
+        # 이전 회차에 보냈는데 표시가 그대로이거나, AI 자체 표시(사람 확인 사항)만 남은 항목은 다시 보내지 않는다
+        to_send = sorted(k for k, sig in signatures.items()
+                         if already_sent.get(k) != sig and not (k in already_sent and k in only_ai))
         if not to_send:
             break
         revision, usage = pipeline.revise(product, extraction, result.page, [f for f in flags if f.item_id in to_send])

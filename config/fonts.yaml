@@ -26,6 +26,18 @@ zh:
   download:
     file: NotoSansSC[wght].ttf
     url: https://github.com/google/fonts/raw/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf
+ko:
+  regular:
+    - C:/Windows/Fonts/malgun.ttf
+    - C:/Windows/Fonts/NotoSansKR-Regular.ttf
+    - /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+  bold:
+    - C:/Windows/Fonts/malgunbd.ttf
+    - C:/Windows/Fonts/NotoSansKR-Bold.ttf
+    - /usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc
+  download:
+    file: NotoSansKR[wght].ttf
+    url: https://github.com/google/fonts/raw/main/ofl/notosanskr/NotoSansKR%5Bwght%5D.ttf
 en:
   regular:
     - C:/Windows/Fonts/arial.ttf

@@ -21,9 +21,11 @@ from core.media import MediaItem, _encode, open_image
 from core.schemas import ImageGuide, TextBox
 
 INK_DISTANCE = 60      # 배경색과 RGB 거리가 이보다 크면 글자(잉크)로 본다
-SAME_BG = 30           # 배경이 "이어진다"고 볼 최대 색 차이. JPEG 잡음(≈25)은 넘기고 연한 초록↔흰색(≈43)은 구분한다
+SAME_BG = 14           # 배경이 "이어진다"고 볼 최대 색 차이. 흰 카드(255)↔회색 바탕(243)의 차이(≈21)도 경계로 본다. 글자 주변 JPEG 번짐은 ERASE_PAD 로 먼저 지운다
 FLAT_STD = 14.0        # 배경 테두리 픽셀의 표준편차가 이보다 크면 단색 배경이 아니다
 MIN_SCALE = 0.55       # 글자를 원래 높이의 이 비율까지만 줄인다
+GENTLE_SCALE = 0.85    # 이 비율까지는 줄 수를 늘리기 전에 먼저 줄여 본다(그보다 작아지면 두 줄이 낫다)
+HANGUL = re.compile(r"[\uac00-\ud7a3\u3131-\u318e]")
 BOLD_INK_FRACTION = 0.30
 ERASE_PAD = 6          # 글자 주변의 JPEG 번짐까지 함께 지운다
 AUTO_ACTIONS = ("문구만 교체", "구성 수정")
@@ -63,7 +65,11 @@ class OverlayResult:
 
     @property
     def done(self) -> list[Replacement]:
-        return [r for r in self.replacements if not r.status.startswith("건너뜀")]
+        return [r for r in self.replacements if r.status in ("교체", "삭제")]
+
+    @property
+    def kept(self) -> list[Replacement]:
+        return [r for r in self.replacements if r.status == "유지"]
 
     @property
     def skipped(self) -> list[Replacement]:
@@ -184,29 +190,23 @@ def _rows_free(arr: np.ndarray, bg: tuple, y0: int, y1: int, x0: int, x1: int) -
 
 # ── 글자 그리기 ─────────────────────────────────────────────
 def _split(text: str, k: int) -> list[str]:
-    """문구를 k 줄로 나눈다. 띄어쓰기가 있으면 거기서, 없으면(일본어·중국어) 구두점 뒤 또는 글자 수로 나눈다."""
+    """문구를 k 줄로 나눈다. 띄어쓰기(전각 공백 포함)·구두점 뒤 가운데에 가까운 자리에서 자르고, 없으면(일본어·중국어) 글자 수로 자른다.
+
+    'STEP 2　肌の…' 처럼 앞 단어가 아주 짧으면 거기서 자르지 않는다(줄 길이가 너무 치우치면 글자 수 기준으로).
+    """
     if k <= 1 or len(text) < 2:
         return [text]
-    words = text.split(" ")
-    if len(words) >= k:
-        lines, per = [], len(text) / k
-        cur = ""
-        for word in words:
-            if cur and len(cur) + 1 + len(word) > per * 1.15 and len(lines) < k - 1:
-                lines.append(cur)
-                cur = word
-            else:
-                cur = f"{cur} {word}".strip()
-        lines.append(cur)
-        return lines
-    step = len(text) / k
-    cuts = []
-    for i in range(1, k):
-        target = round(step * i)
-        near = [j for j in range(max(1, target - 3), min(len(text), target + 3)) if text[j - 1] in "、。・，．,.!?！？）)」』"]
-        cuts.append(near[0] if near else target)
-    bounds = [0, *cuts, len(text)]
-    return [text[a:b] for a, b in zip(bounds, bounds[1:])]
+    breaks = [i + 1 for i, c in enumerate(text[:-1]) if c in " 　、。・，．,.!?！？）)」』"]
+    lines, start = [], 0
+    for n in range(1, k):
+        target = start + (len(text) - start) / (k - n + 1)
+        window = (len(text) - start) / (k - n + 1) * 0.35
+        near = [b for b in breaks if start < b < len(text) and abs(b - target) <= window]
+        cut = min(near, key=lambda b: abs(b - target)) if near else round(target)
+        lines.append(text[start:cut].strip())
+        start = cut
+    lines.append(text[start:].strip())
+    return [l for l in lines if l] or [text]
 
 
 def _measure(font, lines: list[str]) -> tuple[int, int, int]:
@@ -223,24 +223,31 @@ def _left_bearing(font, line: str) -> int:
     return font.getbbox(line or " ")[0]
 
 
+def font_language(language: str, text: str) -> str:
+    """현지어 글꼴에 없는 한글이 섞여 있으면(브랜드 라벨 등) 한국어 글꼴을 쓴다."""
+    return "ko" if HANGUL.search(text) else language
+
+
 def _fit(language: str, text: str, line_h: int, max_lines: int, avail_w: int, bold: bool):
-    """글자 높이를 원래 줄 높이에 맞추고, 폭이 넘치면 줄 수를 늘리거나 크기를 줄인다. (font, lines, w, h, top, scale)"""
+    """글자 높이를 원래 줄 높이에 맞추고, 폭이 넘치면 (1) 조금 줄여 보고 (2) 줄 수를 늘리고 (3) 더 줄인다. (font, lines, w, h, top, scale)"""
+    language = font_language(language, text)
     size = max(6, line_h)
     font = fonts.load_font(language, size, bold)
     _, h, _ = _measure(font, [text])
     size = max(6, round(size * line_h / max(1, h)))        # 실제 글자 높이가 원래 줄 높이와 같도록 보정
     best = None
-    for n_lines in range(1, max_lines + 1):
+    scales = [round(1.0 - 0.08 * i, 2) for i in range(0, 20) if 1.0 - 0.08 * i >= MIN_SCALE - 1e-9]
+    gentle = [s for s in scales if s >= GENTLE_SCALE]
+    order = [(s, n) for s in gentle for n in range(1, max_lines + 1)]                  # 살짝 줄이기 × 줄 수
+    order += [(s, n) for s in scales if s not in gentle for n in range(1, max_lines + 1)]   # 그래도 안 되면 더 줄이기
+    for scale, n_lines in order:
         lines = _split(text, n_lines)
-        scale = 1.0
-        while scale >= MIN_SCALE:
-            font = fonts.load_font(language, round(size * scale), bold)
-            w, h, top = _measure(font, lines)
-            if w <= avail_w:
-                return font, lines, w, h, top, scale
-            if best is None or w < best[2]:
-                best = (font, lines, w, h, top, scale)
-            scale -= 0.08
+        font = fonts.load_font(language, round(size * scale), bold)
+        w, h, top = _measure(font, lines)
+        if w <= avail_w:
+            return font, lines, w, h, top, scale
+        if best is None or w < best[2]:
+            best = (font, lines, w, h, top, scale)
     return best
 
 
@@ -294,6 +301,9 @@ def replace_texts(item: MediaItem, guide: ImageGuide, boxes: list[TextBox], lang
             continue
         if r.original_ko not in matched:
             result.replacements.append(Replacement(r.original_ko, r.localized, "건너뜀: 이미지에서 이 문구의 위치를 찾지 못했습니다"))
+            continue
+        if _norm(r.localized) == _norm(r.original_ko):          # 브랜드명처럼 그대로 두는 문구는 손대지 않는다
+            result.replacements.append(Replacement(r.original_ko, r.localized, "유지"))
             continue
         arr = np.asarray(img)
         for box in matched[r.original_ko]:
