@@ -10,13 +10,13 @@ import time
 import streamlit as st
 from dotenv import load_dotenv
 
-from core import cards, fonts, llm, media, overlay, pipeline, refine, url_import
+from core import cards, fonts, llm, media, overlay, pipeline, preflight, refine, url_import
 from core.config_loader import load_all, marketplaces_for, page_structure, risk_rules_for
 from core.edits import COL_BACK, COL_LOCALIZED, COL_ORIGINAL, apply_guide_edits, is_edited, table_rows, with_guides
 from core.export import INCLUDED, compute_metrics, final_texts, to_json, to_markdown, to_zip
-from core.preview import final_images, render_preview
+from core.preview import final_guides, final_images, render_preview
 from core.review import ORIGINAL_ITEM_ID, format_limits, full_review, text_length
-from core.schemas import FIELD_LABELS, ProductInput
+from core.schemas import FIELD_LABELS, Prefill, ProductInput
 
 load_dotenv()
 st.set_page_config(page_title="상세페이지 현지화 도우미", page_icon="🌏", layout="wide")
@@ -24,7 +24,7 @@ st.set_page_config(page_title="상세페이지 현지화 도우미", page_icon="
 CFG = load_all()
 STEPS = ["① 상품 정보 입력", "② 추출 결과 확인", "③ 마케팅 전략 선택", "④ 생성 결과 검수", "⑤ 내보내기"]
 STAGES = ["extraction", "strategy", "page"]           # 단계별 결과가 저장되는 session_state 키
-INPUT_KEYS = ["product", "media", "url_page", "url_images", "url_skipped", "up_images", "up_pdf", "url_input", "one_click"]
+INPUT_KEYS = ["product", "media", "url_page", "url_images", "url_skipped", "up_images", "up_pdf", "url_input", "one_click", "prefill"]
 SEVERITY_ICON = {"높음": "🔴", "중간": "🟠", "낮음": "🟡"}
 REQUIRED = ["name", "features", "description_ko", "target_customer", "goal"]
 OPTIONAL = ["price", "specs", "reviews", "certifications", "brand_tone", "competitors", "sales_data", "page_text"]
@@ -223,6 +223,17 @@ def image_overrides(page) -> tuple[dict, dict, set, set]:
     return images, order, replaced, generated
 
 
+def main_image_warning(page, guide_decisions: dict, include_unreviewed: bool) -> None:
+    """쇼핑몰이 메인 이미지 흰 배경을 요구하면 1번 이미지를 재서 경고한다(④·⑤ 공용)."""
+    images, order, _, _ = image_overrides(page)
+    guides = final_guides(page, guide_decisions, include_unreviewed, order)
+    first = next((g for g in guides if g.image_id in images), None)
+    report = preflight.main_image_report(CFG["marketplaces"][ss.product.marketplace], first.image_id if first else None,
+                                         images.get(first.image_id) if first else None)
+    if report:
+        st.warning("🖼 " + report)
+
+
 def flag_line(f) -> str:
     return f"{SEVERITY_ICON[f.severity]} **[{f.source}]** `{f.expression}` — {f.risk}  \n→ {f.suggestion}"
 
@@ -336,6 +347,34 @@ def media_section(mode: str) -> None:
         url_section()
 
 
+def prefill_section(mode: str) -> None:
+    """올린 자료로 ①의 필수·선택 칸을 AI 가 먼저 채운다(실제 AI 모드, 호출 1회)."""
+    has_media = bool(ss.get("up_images") or ss.get("up_pdf") or any(ss.get(f"urlimg_{i}") for i in range(len(ss.get("url_images", [])))))
+    has_text = bool(ss.get("url_page") and ss.url_page.text.strip())
+    c1, c2 = st.columns([2, 3])
+    label = "올린 자료로 입력칸 먼저 채우기 (AI 1회)"
+    if c1.button(label, disabled=mode == "demo" or not (has_media or has_text),
+                 help="이미지·PDF·URL 텍스트만 보고 상품명·특징·설명·성분·후기 칸의 초안을 채웁니다. 채운 뒤 확인하고 고치세요."):
+        with st.spinner("이미지를 준비하는 중입니다…"):
+            items = collect_media(mode)
+        if items is not None:
+            page_text = ss.url_page.text if ss.get("url_page") else ""
+            result = run_ai("자료를 읽고 입력칸을 채우는 중입니다…", pipeline.prefill, items, page_text, ss.get("prefill_category", "skincare"), mode=mode)
+            if result:
+                ss.prefill = result
+                st.rerun()
+    if mode == "demo":
+        c2.caption("데모 모드에서는 예시 상품 정보가 이미 채워져 있습니다. 실제 AI 모드에서 자료를 올리면 이 버튼으로 입력칸을 먼저 채울 수 있습니다.")
+    elif not (has_media or has_text):
+        c2.caption("위에 이미지·PDF 를 올리거나 URL 을 가져오면 버튼이 켜집니다. 자료 없이 시작하려면 아래 칸을 직접 채우세요.")
+    prefill = ss.get("prefill")
+    if prefill:
+        filled = [FIELD_LABELS[k] for k in Prefill.model_fields if k != "notes" and getattr(prefill, k).strip()]
+        c2.success("자료에서 읽어 채운 칸: " + ", ".join(filled) + ". '(추정)' 표시와 빈칸은 확인해 주세요.")
+        for note in prefill.notes:
+            c2.caption(f"ℹ {note}")
+
+
 def collect_media(mode: str) -> list | None:
     """업로드·PDF·URL 이미지를 모아 조각낸다. 오류가 있으면 화면에 알리고 None."""
     if mode == "demo":
@@ -362,6 +401,8 @@ def step_input(mode: str) -> None:
     base = ss.get("product") or pipeline.load_demo_input()
     if ss.get("url_page") and not demo:
         base = base.model_copy(update={"page_text": ss.url_page.text, "source_url": ss.url_page.url})
+    if ss.get("prefill") and not demo:          # AI 가 자료에서 읽어 채운 칸(비어 있지 않은 것만)
+        base = base.model_copy(update={k: v for k, v in ss.prefill.model_dump().items() if k != "notes" and str(v).strip()})
 
     c1, c2, c3 = st.columns(3)
     countries = list(CFG["countries"])
@@ -381,6 +422,8 @@ def step_input(mode: str) -> None:
     )
 
     media_section(mode)
+    ss.prefill_category = category
+    prefill_section(mode)
 
     with st.form("input_form"):
         values = {}
@@ -790,6 +833,7 @@ def step_review() -> None:
 
     refine_log_section()
     auto_replace_section(page, ss.get("active_mode", "demo"))
+    main_image_warning(edited_page, guide_decisions, True)
     if original_flags:
         with st.expander(f"원본(텍스트·이미지)에서 발견된 위험 표현 ({len(original_flags)}건)"):
             for f in original_flags:
@@ -870,6 +914,7 @@ def step_export() -> None:
     unreviewed = metrics["미검토"] + list(guide_decisions.values()).count("미검토")
     if unreviewed:
         st.warning(f"아직 검토하지 않은 항목이 {unreviewed}개 있습니다. 미검토 항목은 결과에 포함되지 않습니다.")
+    main_image_warning(page, guide_decisions, False)
 
     md = to_markdown(product, page, decisions, guide_decisions, flags, ex, metrics)
     labels = {m.id: m.label for m in ss.get("media", [])}

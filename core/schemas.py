@@ -51,6 +51,20 @@ FIELD_LABELS = {
 }
 
 
+# ── 단계 ⓪ 입력칸 자동 채우기(올린 자료로 ①의 칸을 먼저 채움) ───
+class Prefill(BaseModel):
+    name: str = Field(description="상품명(한국어). 자료에 없으면 빈 문자열")
+    features: str = Field(description="주요 특징과 장점. 자료에 적힌 것만, 줄마다 하나")
+    description_ko: str = Field(description="기존 상세페이지 문구를 순서대로 옮긴 한국어 설명(이미지 속 문구 포함)")
+    target_customer: str = Field(description="자료에서 읽히는 주요 타깃 고객. 추정이면 끝에 '(추정)'")
+    goal: str = Field(description="상세페이지 개선 목적. 자료로 알 수 없으면 '해외 쇼핑몰 첫 등록용 상세페이지 (추정)'")
+    price: str = ""
+    specs: str = Field(default="", description="소재·성분·규격·사용법. 전성분이 보이면 그대로 옮김")
+    reviews: str = Field(default="", description="자료에 있는 고객 후기 원문")
+    certifications: str = Field(default="", description="자료에 보이는 인증·테스트·수상 표시(증빙 여부는 모름)")
+    notes: list[str] = Field(description="무엇을 어디서 읽었고 무엇이 없어 비워 두었는지 한국어 한 줄씩")
+
+
 # ── 단계 ① 상품 정보 추출 ────────────────────────────────────
 FactType = Literal[
     "기본정보", "기능·특징", "고객 효익", "소재·성분·규격",

@@ -12,7 +12,7 @@ from core import llm
 from core.config_loader import context_for, load_all, page_structure
 from core.media import MediaItem, build_media, open_image
 from core.schemas import (
-    FIELD_LABELS, Extraction, GeneratedPage, LocateResult, ProductInput, ReviewFlag, Revision, Strategy,
+    FIELD_LABELS, Extraction, GeneratedPage, LocateResult, Prefill, ProductInput, ReviewFlag, Revision, Strategy,
     StrategyResult, TextBox,
 )
 
@@ -82,6 +82,27 @@ def load_demo_media() -> list[MediaItem]:
     """데모용 상세페이지 이미지(가상 브랜드)를 실제 업로드와 같은 방식으로 조각낸다."""
     data = (DEMO_DIR / "detail_page.jpg").read_bytes()
     return build_media([("데모 상세페이지.jpg", open_image(data))])
+
+
+# ── 단계 ⓪ 입력칸 자동 채우기 ─────────────────────────────────
+def prefill(media: list[MediaItem], page_text: str, category_id: str, mode: str) -> tuple[Prefill, dict | None]:
+    """올린 이미지·URL 텍스트만으로 ①의 입력칸(상품명, 특징, 설명, 타깃, 목적, 가격, 성분, 후기, 인증) 초안을 만든다.
+
+    이미지를 보내므로 조각당 약 1,600 토큰이 들고, ①의 추출 단계가 같은 이미지를 다시 보낸다(호출 1회 추가).
+    데모 모드는 저장된 예시 입력을 그대로 돌려준다.
+    """
+    if mode == "demo":
+        sample = load_demo_input()
+        return Prefill(**{k: getattr(sample, k) for k in Prefill.model_fields if k != "notes"},
+                       notes=["데모 모드: 저장된 예시 상품 정보를 채웠습니다."]), None
+    category = load_all()["categories"][category_id]
+    prompt = _render("prefill", category=_dump(category), page_text=page_text.strip() or "(없음)")
+    content = []
+    for item in media:
+        content.append({"type": "text", "text": f"[이미지 {item.id}] 출처: {item.label}"})
+        content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": item.b64()}})
+    content.append({"type": "text", "text": prompt})
+    return llm.call_structured(_system(), content, Prefill)
 
 
 # ── 단계 ① 상품 정보 추출 ────────────────────────────────────

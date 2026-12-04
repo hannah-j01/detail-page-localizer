@@ -40,5 +40,6 @@ page_structure:
   images:
     verified: false
     source: 2차 자료(타오바오·天猫 셀러 가이드 요약). 商家中心 에서 확인 필요
+    main_white: true   # 화면에서 1번 이미지의 테두리 색을 재서 흰 배경이 아니면 경고한다(core/preflight.py)
     main: 메인 이미지 800×800px 정사각형, 흰 배경 권장(2차 자료)
     layout: 상세 이미지 폭 790px 권장, 장당 용량 제한 있음(2차 자료). 세로 긴 이미지는 조각별로 등록

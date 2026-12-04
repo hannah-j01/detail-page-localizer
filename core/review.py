@@ -8,6 +8,7 @@
    번역 과정의 숫자 오류(함량·용량·기간)는 일반 문구 오류보다 피해가 크기 때문이다.
 4. 형식 검수: 쇼핑몰 설정(format_rules 의 limit)에 글자 수 한도가 있으면 해당 섹션 문구의 길이를 잰다.
    한도가 verified: true 면 '높음'(자기검수가 자동으로 줄임), false 면 '낮음'·[미확인 규칙] 표시(사람이 공식 규칙을 확인).
+   출력 뼈대(page_structure)의 섹션 개수와 쇼핑몰 업로드 사전 점검(core/preflight.py: 금지 문구·대문자·HTML·필수 표기·빈칸)도 여기에 합친다.
 
 사용자가 문구를 직접 고친 뒤에도 다시 돌릴 수 있도록 final_texts 로 최종 문구를 받는다.
 """
@@ -16,6 +17,7 @@ import unicodedata
 
 from core.config_loader import load_all, page_structure, parse_count
 from core.numbers import find_unknown, source_quantities
+from core.preflight import preflight_review
 from core.schemas import Extraction, GeneratedPage, ProductInput, ReviewFlag
 
 ORIGINAL_ITEM_ID = "원본"
@@ -234,4 +236,5 @@ def full_review(
         + number_review(page, extraction, product, final_texts)
         + format_review(page, marketplace, final_texts)
         + structure_review(page, marketplace)
+        + preflight_review(page, marketplace, load_all()["categories"].get(product.category, {}), product.country, final_texts)
     )

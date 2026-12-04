@@ -11,6 +11,41 @@ cautions:
   - 화장품은 효능 표현 범위가 법으로 제한될 수 있다(국가별 risk_rules 참고)
   - 의약품처럼 치료·개선을 약속하는 표현을 쓰지 않는다
   - 증빙 없는 테스트 완료·인증·순위 표현을 그대로 옮기지 않는다
-reviewed_at: 2026-10-29
+# 국가별로 상세페이지에 꼭 있어야 하는 표기. 결과물의 sections 에 pattern 이 없으면 형식 검수가 [입력 필요]로 표시한다(core/preflight.py).
+# verified: false 는 법규·플랫폼 규칙 원문을 확인하지 않은 초안이라는 뜻.
+required_info:
+  - country: jp
+    label: 전성분(全成分) 표시
+    pattern: '全成分|成分表示|配合成分'
+    sections: [제품 사양, 상세 설명]
+    input_field: 소재·성분·규격·사용법
+    reason: 일본에서 판매하는 화장품은 전성분 표시가 필요하고, 상세페이지에도 전성분을 적는 것이 일반적이다.
+    verified: false
+    source: 薬機法 및 化粧品の表示に関する公正競争規約(원문 미확인)
+  - country: jp
+    label: 製造販売元·輸入元 표기
+    pattern: '製造販売元|製造販売業者|販売元|輸入元|輸入者|発売元'
+    sections: [제품 사양, 상세 설명]
+    input_field: 소재·성분·규격·사용법
+    reason: 일본 화장품은 製造販売元(수입 화장품은 국내 輸入元)을 표시해야 하며, 상세페이지에도 적는 것이 일반적이다.
+    verified: false
+    source: 薬機法 제61조 표시 사항(원문 미확인). 실제 輸入元 명칭은 셀러가 입력해야 한다
+  - country: us
+    label: 전성분(Ingredients) 표기
+    pattern: 'ingredients?\s*[:：]|full ingredients|inci'
+    sections: [제품 사양, 상세 설명, A+ 모듈]
+    input_field: 소재·성분·규격·사용법
+    reason: 미국 화장품은 성분 표시(FPLA)가 필요하고, Amazon 뷰티 카테고리는 상세페이지에 전성분을 적는 것이 일반적이다.
+    verified: false
+    source: FDA Cosmetic Labeling Guide(원문 미확인)
+  - country: cn
+    label: 备案 번호·원산지 표기
+    pattern: '备案|備案|原产国|原產國|产地'
+    sections: [제품 사양, 상세 설명]
+    input_field: 인증·효능 증빙 자료
+    reason: 중국 수입 화장품은 备案(등록) 번호와 원산지 표기가 필요하다.
+    verified: false
+    source: 化粧品監督管理条例(원문 미확인)
+reviewed_at: 2026-12-04
 references:
   - 내부 정리(외부 근거 미확보)

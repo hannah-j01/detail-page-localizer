@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 
 from core import pipeline
 from core.config_loader import risk_rules_for
+from core.preflight import INPUT_TAG
 from core.review import ORIGINAL_ITEM_ID, UNVERIFIED_TAG, full_review
 from core.schemas import Extraction, GeneratedPage, ProductInput, ReviewFlag, Revision, Strategy
 
@@ -48,8 +49,12 @@ def result_flags(flags: list[ReviewFlag]) -> list[ReviewFlag]:
 
 
 def fixable(flag: ReviewFlag) -> bool:
-    """AI 에게 고치라고 보낼 수 있는 표시인가. 미확인 글자 수 한도는 사람이 규칙을 확인해야 하므로 보내지 않는다."""
-    return not (flag.source == "형식" and flag.risk.startswith(UNVERIFIED_TAG))
+    """AI 에게 고치라고 보낼 수 있는 표시인가.
+
+    미확인 규칙(글자 수 한도·뼈대·업로드 규격)은 사람이 공식 규칙을 확인해야 하고, [입력 필요](빈칸·필수 표기 누락)는
+    AI 가 지어낼 수 없는 정보라서 보내지 않는다.
+    """
+    return not (flag.source == "형식" and (flag.risk.startswith(UNVERIFIED_TAG) or INPUT_TAG in flag.risk))
 
 
 def auto_decisions(page: GeneratedPage, flags: list[ReviewFlag]) -> tuple[set[str], set[str]]:

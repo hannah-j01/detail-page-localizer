@@ -96,4 +96,6 @@ def test_demo_marketplace_without_limit_is_unaffected():
     extraction, _ = pipeline.extract(product, [], "demo")
     strategy, _ = pipeline.recommend(product, extraction, "demo")
     page, _ = pipeline.generate(product, extraction, strategy.strategies, "demo")
-    assert [f for f in full_review(page, extraction, risk_rules_for("jp", "skincare"), product) if f.source == "형식"] == []
+    flags = full_review(page, extraction, risk_rules_for("jp", "skincare"), product)
+    assert [f for f in flags if f.source == "형식" and "한도" in f.expression] == []          # 글자 수 한도 표시는 없다
+    assert {f.item_id for f in flags if f.source == "형식"} == {"S10", "I4"}                   # 빈칸(［要追記］)·필수 표기 누락만 남는다

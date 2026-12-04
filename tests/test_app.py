@@ -40,7 +40,7 @@ def test_review_screen_auto_accepts_clean_items_and_shows_only_pending(reviewed:
     assert at.session_state["dec_S1"] == "미검토" and at.session_state["dec_S2"] == "수락"   # S1 은 AI 표시, S2 는 검수 통과
     assert at.session_state["gdec_I1"] == "수락"
     shown = {t.key[4:] for t in at.text_area if t.key and t.key.startswith("txt_")}
-    assert shown == {"S1", "S3", "S4", "S17"}            # 검수 필요 항목만 편집 칸이 보인다
+    assert shown == {"S1", "S3", "S4", "S10", "S17"}     # 검수 필요 항목만 편집 칸이 보인다(S10 은 전성분 빈칸 [입력 필요])
     html = at.get("html")[0].value
     assert 'class="dp"' in html and page.items[1].localized.split("\n")[0] in html   # 미리보기에는 자동 수락 항목도 보인다
 
@@ -111,6 +111,6 @@ def test_one_click_runs_to_review_with_everything_folded():
     titles = [e.label for e in at.expander]
     assert any(t.startswith("② 추출 결과 확인 — 자동 진행됨") for t in titles)
     assert any(t.startswith("③ 마케팅 전략 선택 — 추천 전략 모두 채택됨") for t in titles)
-    assert any("사람이 볼 항목은 4개" in s.value for s in at.success)
+    assert any("사람이 볼 항목은 6개" in s.value for s in at.success)      # 문구 5 + 이미지 지시서 I4(빈칸)
     shown = {t.key[4:] for t in at.text_area if t.key and t.key.startswith("txt_")}
-    assert shown == {"S1", "S3", "S4", "S17"}
+    assert shown == {"S1", "S3", "S4", "S10", "S17"}

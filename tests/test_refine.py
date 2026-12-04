@@ -30,10 +30,10 @@ def flagged_ids(product, extraction, page):
 def test_auto_decisions_leave_only_flagged_items_to_human():
     product, extraction, _, page = demo()
     items, guides = refine.auto_decisions(page, full_review(page, extraction, RULES, product))
-    flagged = {f.item_id for f in page.risk_flags}            # 데모에는 AI 자체 점검 표시만 있다
+    flagged = {f.item_id for f in page.risk_flags}            # 데모의 AI 자체 점검 표시
     assert flagged == {"S1", "S3", "S4", "S17"}
-    assert items == {i.id for i in page.items} - flagged
-    assert guides == {g.image_id for g in page.image_guides}  # 지시서는 표시가 없어 모두 자동 수락
+    assert items == {i.id for i in page.items} - flagged - {"S10"}             # S10 은 ［要追記］ 빈칸([입력 필요])
+    assert guides == {g.image_id for g in page.image_guides} - {"I4"}        # I4 도 빈칸, 나머지 지시서는 자동 수락
 
 
 def test_delete_guides_and_flagged_guides_need_human():
@@ -104,7 +104,7 @@ def test_self_review_fixes_number_error_and_does_not_resend_unfixable_items(monk
     assert len(result.rounds) == 1
     r = result.rounds[0]
     assert "S2" in r.sent and r.notes == ["S2: 입력에 없는 99ml 삭제"]
-    assert "S2" not in r.flagged_after and set(r.flagged_after) == {"S1", "S3", "S4", "S17"}
+    assert "S2" not in r.flagged_after and set(r.flagged_after) == {"S1", "S3", "S4", "S10", "S17", "I4"}
     assert next(i for i in result.page.items if i.id == "S2").localized == good_s2.localized
 
 

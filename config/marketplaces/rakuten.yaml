@@ -40,5 +40,6 @@ page_structure:
   images:
     verified: false
     source: 楽天 商品画像登録ガイドライン(2차 자료, 원문 미확인)
+    main_white: true   # 화면에서 1번 이미지의 테두리 색을 재서 흰 배경이 아니면 경고한다(core/preflight.py)
     main: 대표 이미지는 글자 요소 20% 이내·테두리 없음·흰 배경이라는 2차 자료. 배지·'送料無料' 같은 문구를 대표 이미지에 넣지 않는다
     layout: 상세 영역은 세로로 긴 이미지 가능. 조각(I1 …)을 순서대로 이어 붙인 구성을 유지한다
