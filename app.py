@@ -10,7 +10,7 @@ import time
 import streamlit as st
 from dotenv import load_dotenv
 
-from core import fonts, llm, media, overlay, pipeline, refine, url_import
+from core import cards, fonts, llm, media, overlay, pipeline, refine, url_import
 from core.config_loader import load_all, marketplaces_for, risk_rules_for
 from core.edits import COL_BACK, COL_LOCALIZED, COL_ORIGINAL, apply_guide_edits, is_edited, table_rows, with_guides
 from core.export import INCLUDED, compute_metrics, final_texts, to_json, to_markdown, to_zip
@@ -49,7 +49,7 @@ def get_secret(name: str, default: str = "") -> str:
 
 def reset_from(stage: str) -> None:
     """해당 단계와 그 뒤 단계의 결과를 지운다(입력을 바꾸면 이후 결과는 무효)."""
-    for key in STAGES[STAGES.index(stage):] + ["auto_accepted", "refine_log", "auto_images", "locate_notes"]:
+    for key in STAGES[STAGES.index(stage):] + ["auto_accepted", "refine_log", "auto_images", "locate_notes", "new_cards", "card_error"]:
         ss.pop(key, None)
     for key in [k for k in ss.keys() if k.startswith(("dec_", "txt_", "gdec_", "gedit_", "ginst_", "gkeep_", "gord_", "gimg_", "gjpeg_", "guse_"))]:
         del ss[key]
@@ -173,19 +173,43 @@ def media_by_id() -> dict:
     return {m.id: m for m in ss.get("media", [])}
 
 
-def image_overrides(page) -> tuple[dict, dict, set]:
-    """미리보기·내보내기에 쓸 (이미지 ID → JPEG, 이미지 ID → 순서, 교체 이미지를 올린 ID)."""
+def new_card(g) -> bytes | None:
+    """'새로 추가' 지시서를 카드 템플릿으로 그린 이미지(지시서를 고치면 다시 그림). 글꼴이 없으면 None."""
+    if g.action != cards.NEW_ACTION:
+        return None
+    key = g.model_dump_json()
+    cache = ss.setdefault("new_cards", {})
+    if cache.get(g.image_id, (None, None))[0] != key:
+        try:
+            jpeg = cards.render_card(g, ss.page.language) if any(r.localized.strip() for r in g.text_replacements) else None
+        except fonts.FontError as e:
+            ss.card_error = str(e)
+            jpeg = None
+        cache[g.image_id] = (key, jpeg)
+    return cache[g.image_id][1]
+
+
+def image_overrides(page) -> tuple[dict, dict, set, set]:
+    """미리보기·내보내기에 쓸 (이미지 ID → JPEG, 이미지 ID → 순서, 교체 이미지를 올린 ID, 자동 생성 카드 ID).
+
+    page 는 사용자의 지시서 수정이 반영된 것이어야 한다(current_page).
+    """
     images = {m.id: m.jpeg for m in ss.get("media", [])}
-    order, replaced = {}, set()
+    order, replaced, generated = {}, set(), set()
     for g in page.image_guides:
         if f"gord_{g.image_id}" in ss:
             order[g.image_id] = int(ss[f"gord_{g.image_id}"])
         uploaded = ss.get(f"gimg_{g.image_id}")
-        if uploaded is None:                 # 직접 올린 이미지가 없으면 자동 교체 결과를 쓴다
+        if uploaded is None:                 # 직접 올린 이미지가 없으면 자동 교체 결과 → 자동 생성 카드 순으로 쓴다
             auto = ss.get("auto_images", {}).get(g.image_id)
             if auto is not None and auto.jpeg and ss.get(f"guse_{g.image_id}", True):
                 images[g.image_id] = auto.jpeg
                 replaced.add(g.image_id)
+            elif g.image_id not in images and ss.get(f"guse_{g.image_id}", True):
+                card = new_card(g)
+                if card:
+                    images[g.image_id] = card
+                    generated.add(g.image_id)
             continue
         cached = ss.get(f"gjpeg_{g.image_id}")
         if not cached or cached[0] != uploaded.file_id:
@@ -196,7 +220,7 @@ def image_overrides(page) -> tuple[dict, dict, set]:
             ss[f"gjpeg_{g.image_id}"] = cached
         images[g.image_id] = cached[1]
         replaced.add(g.image_id)
-    return images, order, replaced
+    return images, order, replaced, generated
 
 
 def flag_line(f) -> str:
@@ -569,6 +593,26 @@ def auto_result(g, col, has_upload: bool) -> None:
         a2.caption(f"✋ {r.original_ko or r.localized}: {r.status[5:]}")
 
 
+def card_result(g, col, has_upload: bool) -> None:
+    """'새로 추가' 지시서를 카드 템플릿으로 그린 결과(있을 때만): 카드 이미지와 사용 여부."""
+    if g.action != cards.NEW_ACTION:
+        return
+    card = new_card(edited_guide(g))
+    if card is None:
+        if ss.get("card_error"):
+            col.caption(f"🖼 자동 생성 카드를 그리지 못했습니다: {ss.card_error}")
+        else:
+            col.caption("🖼 자동 생성 카드: 지시서에 그릴 문구가 없습니다. 아래 '지시서 편집'에서 문구를 넣으면 카드가 그려집니다.")
+        return
+    ss.setdefault(f"guse_{g.image_id}", True)
+    a1, a2 = col.columns([1, 2.2])
+    a1.image(card, caption=f"{g.image_id} 자동 생성 카드")
+    a2.checkbox("자동 생성 카드 사용", key=f"guse_{g.image_id}", disabled=has_upload,
+                help="지시서의 '바꿀 문구'를 카드 템플릿(제목·질문답·표·문단)으로 그린 초안입니다. 끄면 미리보기에 자리 표시만 남고 ZIP 에서 빠집니다. "
+                     "직접 올린 완성 이미지가 있으면 그것이 우선입니다.")
+    a2.caption("문구를 고치면 카드도 다시 그려집니다. 제품 사진은 넣지 않으며(지시서의 '바꾸면 안 되는 요소' 준수), 디자이너가 이 카드를 바탕으로 다듬을 수 있습니다.")
+
+
 def auto_replace_section(page, mode: str) -> None:
     """④ 상단의 '이미지 속 한국어 문구 자동 교체' 버튼과 요약."""
     guides = overlay.eligible(current_page(page).image_guides, set(media_by_id()))
@@ -624,6 +668,7 @@ def guide_card(g, thumbs: dict, flags: list, auto: bool = False) -> None:
             except media.MediaError as e:
                 c2.error(str(e))
         auto_result(g, c2, uploaded is not None)
+        card_result(g, c2, uploaded is not None)
         for f in flags:
             st.markdown(flag_line(f))
         with st.expander(f"지시서 편집 — 바꿀 문구 {len(g.text_replacements)}건 · 수정 지시 · 보존 요소"):
@@ -647,9 +692,9 @@ def preview_panel(page, product, decisions: dict, guide_decisions: dict) -> None
         "교체 이미지를 올리기 전까지 이미지는 원본이며, 그 아래 표가 이미지에서 바꿀 문구입니다. "
         "이미지 순서는 지시서 카드의 '순서' 칸으로 바꿀 수 있습니다."
     )
-    images, order, replaced = image_overrides(page)
+    images, order, replaced, generated = image_overrides(page)
     st.html(render_preview(product, page, decisions, guide_decisions, images,
-                           include_unreviewed=True, image_order=order, replaced=replaced))
+                           include_unreviewed=True, image_order=order, replaced=replaced, generated=generated))
 
 
 def one_click_summary(page, ex, pending: int) -> None:
@@ -824,9 +869,9 @@ def step_export() -> None:
     labels = {m.id: m.label for m in ss.get("media", [])}
     js = to_json(product, ex, sr, ss.get("chosen_ids", []), page, decisions, guide_decisions, flags, metrics, labels)
     stem = re.sub(r'[\\/:*?"<>|\s]+', "_", product.name)
-    images, order, replaced = image_overrides(page)
+    images, order, replaced, generated = image_overrides(page)
     html_doc = render_preview(product, page, decisions, guide_decisions, images,
-                              include_unreviewed=False, full_document=True, image_order=order, replaced=replaced)
+                              include_unreviewed=False, full_document=True, image_order=order, replaced=replaced, generated=generated)
     image_files = final_images(page, guide_decisions, images, image_order=order)
     package = to_zip({"index.html": html_doc, f"{stem}_{page.language}.md": md, f"{stem}_{page.language}.json": js,
                       **{f"images/{name}": data for name, data in image_files}})
@@ -837,10 +882,11 @@ def step_export() -> None:
                        help="HTML, Markdown, JSON 과 순서대로 번호를 붙인 이미지 파일")
     c3.download_button("Markdown", md, f"{stem}_{page.language}.md", "text/markdown")
     c4.download_button("JSON", js, f"{stem}_{page.language}.json", "application/json")
-    st.caption("이미지는 내려받는 파일에만 들어가며 서버에 저장하지 않습니다. 교체 이미지를 올리지 않은 '새로 추가' 이미지는 묶음에서 빠집니다.")
+    st.caption("이미지는 내려받는 파일에만 들어가며 서버에 저장하지 않습니다. '새로 추가' 이미지는 카드 템플릿으로 그린 초안이 들어가고, "
+               "완성 이미지를 올렸으면 그것이 들어갑니다." + (f" 자동 생성 카드 {len(generated)}장 포함." if generated else ""))
     with st.expander("최종 미리보기 (수락·직접 수정한 항목만)", expanded=True):
         st.html(render_preview(product, page, decisions, guide_decisions, images,
-                               include_unreviewed=False, image_order=order, replaced=replaced))
+                               include_unreviewed=False, image_order=order, replaced=replaced, generated=generated))
     with st.expander("Markdown 원문 (오른쪽 위 복사 버튼으로 전체 복사)"):
         st.code(md, language="markdown")
 

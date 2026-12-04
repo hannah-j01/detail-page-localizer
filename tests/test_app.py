@@ -78,6 +78,18 @@ def test_image_order_controls_update_preview(reviewed: AppTest):
     assert html.index('alt="I4"') < html.index('alt="I1"')
 
 
+def test_new_image_card_is_generated_and_can_be_turned_off(reviewed: AppTest):
+    at = show_all(reviewed)
+    html = at.get("html")[0].value
+    assert 'alt="NEW1"' in html and "자동 생성 카드" in html          # 데모의 NEW1(FAQ)이 카드로 그려져 미리보기에 들어간다
+    assert at.session_state["new_cards"]["NEW1"][1]
+    at.checkbox(key="guse_NEW1").set_value(False).run()
+    assert not at.exception
+    html = at.get("html")[0].value
+    assert 'alt="NEW1"' not in html and "NEW1 새로 만들 이미지" in html
+    at.checkbox(key="guse_NEW1").set_value(True).run()
+
+
 def test_auto_image_replacement_feeds_preview(reviewed: AppTest):
     at = click(reviewed, "이미지 속 한국어 문구 자동 교체")
     assert not at.exception

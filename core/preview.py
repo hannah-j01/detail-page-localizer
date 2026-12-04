@@ -152,7 +152,8 @@ def final_images(
     return [(f"{n:02d}_{g.image_id}.jpg", images[g.image_id]) for n, g in enumerate(guides, 1)]
 
 
-def _image_block(g: ImageGuide, jpeg: bytes | None, status: str, include_unreviewed: bool, replaced: bool = False) -> str:
+def _image_block(g: ImageGuide, jpeg: bytes | None, status: str, include_unreviewed: bool, replaced: bool = False,
+                 generated: bool = False) -> str:
     if jpeg:
         src = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")
         body = f'<img src="{src}" alt="{_esc(g.image_id)}">'
@@ -165,7 +166,10 @@ def _image_block(g: ImageGuide, jpeg: bytes | None, status: str, include_unrevie
         f'<td>{_esc(r.localized) or "<em>(삭제)</em>"}</td></tr>' for r in reps
     )
     table = f'<table class="rep">{rows}</table>' if rows else ""
-    if replaced:
+    if generated:
+        caption = (f'<figcaption><span class="act done">자동 생성 카드</span>{_esc(g.image_id)} 지시서의 문구로 그린 초안 이미지입니다. '
+                   f'디자이너가 다듬거나 완성 이미지를 올려 바꿀 수 있습니다.</figcaption>')
+    elif replaced:
         caption = f'<figcaption><span class="act done">교체 이미지</span>{_esc(g.image_id)} 자리에 올린 완성 이미지입니다.</figcaption>'
     else:
         caption = f'<figcaption><span class="act">{_esc(g.action)}</span>{_esc(g.reason)}{table}</figcaption>'
@@ -179,10 +183,13 @@ def _visible(status: str, include_unreviewed: bool) -> bool:
 def render_preview(
     product: ProductInput, page: GeneratedPage, decisions: dict, guide_decisions: dict,
     images: dict[str, bytes] | None = None, *, include_unreviewed: bool = True, full_document: bool = False,
-    image_order: dict[str, int] | None = None, replaced: set[str] | None = None,
+    image_order: dict[str, int] | None = None, replaced: set[str] | None = None, generated: set[str] | None = None,
 ) -> str:
-    """현재 검수 상태를 반영한 상세페이지 HTML 조각(또는 full_document=True 면 완전한 HTML 문서)."""
-    images, replaced = images or {}, replaced or set()
+    """현재 검수 상태를 반영한 상세페이지 HTML 조각(또는 full_document=True 면 완전한 HTML 문서).
+
+    generated 는 '새로 추가' 지시서를 카드 템플릿으로 그린(core/cards.py) 이미지 ID 집합이다.
+    """
+    images, replaced, generated = images or {}, replaced or set(), generated or set()
     lang = page.language or ""
     by_section: dict[str, list[tuple[str, str]]] = {}
     for item in page.items:
@@ -200,7 +207,7 @@ def render_preview(
             if guides:
                 out.append(f"<h2>{_esc(_heading(lang, section))}</h2>")
                 out += [_image_block(g, images.get(g.image_id), guide_decisions.get(g.image_id, "미검토"),
-                                     include_unreviewed, g.image_id in replaced) for g in guides]
+                                     include_unreviewed, g.image_id in replaced, g.image_id in generated) for g in guides]
             continue
         if not entries:
             continue
