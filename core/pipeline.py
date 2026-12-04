@@ -9,7 +9,7 @@ from pathlib import Path
 import yaml
 
 from core import llm
-from core.config_loader import context_for, load_all
+from core.config_loader import context_for, load_all, page_structure
 from core.media import MediaItem, build_media, open_image
 from core.schemas import (
     FIELD_LABELS, Extraction, GeneratedPage, LocateResult, ProductInput, ReviewFlag, Revision, Strategy,
@@ -54,6 +54,20 @@ def _product_text(product: ProductInput) -> str:
 def _context_text(product: ProductInput) -> str:
     ctx = context_for(product.country, product.marketplace, product.category)
     return _dump({k: ctx[k] for k in ("country", "marketplace", "category")})
+
+
+def _structure_text(marketplace: dict) -> str:
+    """쇼핑몰 출력 뼈대를 프롬프트용 글로. 섹션 목록(순서·개수·관행)과 이미지 규격."""
+    structure = page_structure(marketplace)
+    lines = [f"검증 여부: {'확인됨' if structure['verified'] else '미확인(2차 자료 또는 기본 뼈대) — 개수·규격은 참고하되 내용을 희생하지 않는다'}",
+             f"출처: {structure['source']}", "", "섹션(순서대로):"]
+    for s in structure["sections"]:
+        note = f" — {s['note']}" if s.get("note") else ""
+        lines.append(f"- {s['section']}: {s.get('count', '1')}개{note}")
+    if structure["images"]:
+        lines += ["", "이미지 규격:"]
+        lines += [f"- {k}: {v}" for k, v in structure["images"].items()]
+    return "\n".join(lines)
 
 
 def load_demo(name: str, model: type):
@@ -121,6 +135,8 @@ def generate(
         strategies=chosen_text,
         product=_product_text(product),
         facts=_dump([f.model_dump() for f in extraction.facts]),
+        marketplace_name=ctx["marketplace"]["name"],
+        structure=_structure_text(ctx["marketplace"]),
         # 이미지는 다시 보내지 않고 ①의 분석 결과(텍스트)만 넘긴다 → 이미지 토큰 비용을 한 번만 낸다
         images=_dump([i.model_dump() for i in extraction.images]) if extraction.images else "(이미지 없음)",
     )

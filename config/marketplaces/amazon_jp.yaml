@@ -26,7 +26,28 @@ format_rules:
     value: 2026년 신제도. 소재·추천 용도 같은 보조 정보를 최대 125자로 적는 칸이 생겼고 검색 대상이 된다는 2차 자료
     verified: false
     source: 2차 자료(stockcrew 2026-07). 공식 안내 확인 필요
+    limit: {section: 상품 하이라이트, max_chars: 125, unit: chars, counts_spaces: true}
 reviewed_at: 2026-11-16
 references:
   - https://www.sellersprite.com/jp/blog/amazon-product-title-rules
   - https://stockcrew.co.jp/insights/article_jiji_amazon_title_75char_2026-07-23
+# 출력 뼈대(Amazon US 와 같은 구조 + 2026년 신설 '상품 하이라이트' 칸). verified: false 인 동안 개수·규격 불일치는 경고만 한다.
+page_structure:
+  verified: false
+  source: 2차 자료(SellerSprite JP, stockcrew 2026-07). Seller Central 등록 화면에서 확인 필요
+  sections:
+    - {section: 상품명, count: 1, note: "브랜드 → 핵심 키워드 → 용량 순. 반각 가타카나·판촉 문구 금지(미확인)"}
+    - {section: 불릿 포인트, count: 5, note: "'商品の説明'(箇条書き). 각 불릿은 '효익 — 근거(성분·수치)' 순, 150~250자 권장(2차 자료). 약기법 효능 범위 준수"}
+    - {section: 상품 하이라이트, count: 1, note: "'商品のハイライト'. 소재·추천 용도 같은 보조 정보를 125자 이내로(2차 자료)"}
+    - {section: 상세 설명, count: 1, note: "'商品説明'. HTML 태그 없이 문단으로"}
+    - {section: A+ 모듈, count: "3-5", note: "A+ 콘텐츠. 항목마다 첫 줄은 모듈 제목, 다음 줄부터 본문. 이미지가 함께 들어갈 모듈은 image_guides 에 '새로 추가' 지시서로 짝을 만든다"}
+    - {section: 제품 사양, count: 1, note: "'항목：값' 줄 목록. 全成分·製造販売元(수입원) 표기 포함"}
+    - {section: 사용법, count: 1}
+    - {section: 검색 키워드, count: 1, note: "백엔드 검색어. 상품명·불릿에 쓴 단어는 반복하지 않고 공백으로 구분"}
+  images:
+    verified: false
+    source: 2차 자료(Amazon 셀러 블로그·에이전시 가이드 종합). Seller Central 'Product image requirements' 에서 확인 필요
+    main: 흰 배경(순백 RGB 255,255,255)에 제품만. 제품이 프레임의 85% 이상, 글자·로고·워터마크·배지 금지. 최소 1000px(확대 기능), 1600px 이상 권장, 정사각형 권장
+    gallery: 보조 이미지 최대 8장(일반적으로 7장까지 표시). 인포그래픽(핵심 성분·효익), 사용 장면, 크기 비교, 전성분 라벨
+    layout: 한국식 세로 통이미지는 그대로 쓰지 않는다. 조각(I1 …)마다 1:1 정사각형 카드로 재구성하도록 지시서를 만들고, 글자는 모바일에서 읽히는 크기로
+    detail: "세로 상세 이미지는 A+ 콘텐츠 모듈(예: 970×600 표준 이미지+텍스트) 안에서만 쓴다"

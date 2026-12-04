@@ -12,21 +12,43 @@ import base64
 import html
 import re
 
+from core.config_loader import load_all, section_names
 from core.export import INCLUDED
 from core.schemas import GeneratedPage, ImageGuide, ProductInput
 
-# 실제 상세페이지에서 위에서 아래로 놓이는 순서. "이미지" 는 항목이 아니라 이미지 지시서 블록의 위치다.
-SECTION_ORDER = ["상품명", "핵심 소구점", "상품 요약", "이미지", "이미지 문구", "상세 설명", "사용법", "제품 사양", "FAQ", "CTA", "검색 키워드"]
+# 쇼핑몰 설정(page_structure)이 없을 때의 순서. "이미지" 는 항목이 아니라 이미지 지시서 블록의 위치다.
+SECTION_ORDER = ["상품명", "캐치카피", "핵심 소구점", "불릿 포인트", "상품 하이라이트", "상품 요약", "이미지", "이미지 문구",
+                 "상세 설명", "A+ 모듈", "사용법", "제품 사양", "FAQ", "CTA", "검색 키워드"]
+IMAGE_BEFORE = ("상세 설명", "A+ 모듈", "사용법", "제품 사양", "FAQ", "CTA", "검색 키워드")   # 이미지 블록은 이 중 첫 섹션 앞에
 
 # 현지 고객이 보게 될 소제목. 없는 언어는 한국어 섹션 이름을 그대로 쓴다.
 HEADINGS = {
-    "ja": {"핵심 소구점": "特長", "이미지": "商品画像", "상세 설명": "商品詳細", "사용법": "ご使用方法",
+    "ja": {"핵심 소구점": "特長", "불릿 포인트": "商品の説明", "상품 하이라이트": "商品のハイライト", "이미지": "商品画像",
+           "상세 설명": "商品詳細", "A+ 모듈": "ブランドコンテンツ (A+)", "사용법": "ご使用方法",
            "제품 사양": "商品仕様", "FAQ": "よくあるご質問", "검색 키워드": "検索キーワード"},
-    "zh": {"핵심 소구점": "产品亮点", "이미지": "商品图片", "상세 설명": "商品详情", "사용법": "使用方法",
-           "제품 사양": "产品规格", "FAQ": "常见问题", "검색 키워드": "搜索关键词"},
-    "en": {"핵심 소구점": "Highlights", "이미지": "Product Images", "상세 설명": "Product Details", "사용법": "How to Use",
-           "제품 사양": "Specifications", "FAQ": "FAQ", "검색 키워드": "Search Keywords"},
+    "zh": {"핵심 소구점": "产品亮点", "불릿 포인트": "商品要点", "이미지": "商品图片", "상세 설명": "商品详情", "A+ 모듈": "品牌内容 (A+)",
+           "사용법": "使用方法", "제품 사양": "产品规格", "FAQ": "常见问题", "검색 키워드": "搜索关键词"},
+    "en": {"핵심 소구점": "Highlights", "불릿 포인트": "About this item", "상품 하이라이트": "Product highlights", "이미지": "Product Images",
+           "상세 설명": "Product Description", "A+ 모듈": "From the brand (A+ Content)", "사용법": "How to Use",
+           "제품 사양": "Specifications", "FAQ": "FAQ", "검색 키워드": "Search Terms"},
 }
+
+
+def section_order(marketplace: dict | None) -> list[str]:
+    """쇼핑몰 출력 뼈대의 섹션 순서에 이미지 블록 위치를 끼운 목록. 뼈대에 없는 섹션도 맨 뒤에 붙여 잃어버리지 않는다."""
+    if not marketplace:
+        return SECTION_ORDER
+    names = section_names(marketplace)
+    order = []
+    for name in names:
+        if name in IMAGE_BEFORE and "이미지" not in order:
+            order.append("이미지")
+        order.append(name)
+    if "이미지" not in order:
+        order.append("이미지")
+    order += [s for s in SECTION_ORDER if s not in order]
+    order.remove("검색 키워드")                      # 검색 키워드는 고객에게 보이지 않는 칸이라 미리보기 맨 끝에 둔다
+    return order + ["검색 키워드"]
 STATUS_LABEL = {"미검토": "미검토", "편집": "직접 수정"}
 
 CSS = """
@@ -44,6 +66,12 @@ CSS = """
 .dp table.spec{width:100%;border-collapse:collapse;margin-bottom:8px}
 .dp table.spec th,.dp table.spec td{padding:8px 10px;border-bottom:1px solid #e5e7eb;text-align:left;vertical-align:top}
 .dp table.spec th{width:34%;background:#f6f8fa;font-weight:600}
+.dp ul.bullets{padding-left:22px;margin:0 0 6px}
+.dp ul.bullets li{margin-bottom:8px}
+.dp .catch{font-size:17px;font-weight:700;color:#b45309;margin:0 0 12px}
+.dp .highlight{font-size:14px;color:#374151;padding:10px 14px;border-left:3px solid #9ca3af;background:#f9fafb;margin:0 0 10px}
+.dp .aplus{margin:0 0 18px;padding:16px 18px;border:1px solid #e5e7eb;border-radius:10px}
+.dp .aplus h3{font-size:16px;margin:0 0 8px}
 .dp .faq{margin-bottom:12px}
 .dp .faq .q{font-weight:700}
 .dp .faq .a{color:#374151}
@@ -122,6 +150,16 @@ def _faq(text: str) -> str:
             f'<div class="a">A. {_esc(" ".join(a))}</div></div>')
 
 
+def _aplus(text: str) -> str:
+    """A+ 모듈: 첫 줄은 모듈 제목, 나머지는 본문."""
+    lines = [l for l in (text or "").splitlines() if l.strip()]
+    if not lines:
+        return ""
+    title, body = lines[0], lines[1:]
+    paragraphs = "".join(f"<p>{_esc(l)}</p>" for l in body)
+    return f'<div class="aplus"><h3>{_esc(title)}</h3>{paragraphs}</div>'
+
+
 def _tags(text: str) -> str:
     words = [w.strip() for w in re.split(r"[,，、\n/]", text or "") if w.strip()]
     return '<div class="tags">' + "".join(f"<span>{_esc(w)}</span>" for w in words) + "</div>" if words else ""
@@ -187,9 +225,11 @@ def render_preview(
 ) -> str:
     """현재 검수 상태를 반영한 상세페이지 HTML 조각(또는 full_document=True 면 완전한 HTML 문서).
 
+    섹션 순서는 상품의 쇼핑몰 설정(page_structure)을 따른다. Amazon 은 불릿 포인트·A+ 모듈, 라쿠텐은 캐치카피가 들어간다.
     generated 는 '새로 추가' 지시서를 카드 템플릿으로 그린(core/cards.py) 이미지 ID 집합이다.
     """
     images, replaced, generated = images or {}, replaced or set(), generated or set()
+    marketplace = load_all()["marketplaces"].get(product.marketplace)
     lang = page.language or ""
     by_section: dict[str, list[tuple[str, str]]] = {}
     for item in page.items:
@@ -201,7 +241,7 @@ def render_preview(
     guides = final_guides(page, guide_decisions, include_unreviewed, image_order)
 
     out = [f'<div class="dp" lang="{_esc(lang)}">']
-    for section in SECTION_ORDER:
+    for section in section_order(marketplace):
         entries = by_section.get(section, [])
         if section == "이미지":
             if guides:
@@ -213,10 +253,22 @@ def render_preview(
             continue
         if section == "상품명":
             out += [_wrap(s, f"<h1>{_br(t)}</h1>", include_unreviewed) for s, t in entries]
+        elif section == "캐치카피":
+            out += [_wrap(s, f'<p class="catch">{_br(t)}</p>', include_unreviewed) for s, t in entries]
         elif section == "핵심 소구점":
             out.append(f"<h2>{_esc(_heading(lang, section))}</h2><ul class='points'>")
             out += [_wrap(s, f"<li>{_br(t)}</li>", include_unreviewed) for s, t in entries]
             out.append("</ul>")
+        elif section == "불릿 포인트":
+            out.append(f"<h2>{_esc(_heading(lang, section))}</h2><ul class='bullets'>")
+            out += [_wrap(s, f"<li>{_br(t)}</li>", include_unreviewed) for s, t in entries]
+            out.append("</ul>")
+        elif section == "상품 하이라이트":
+            out.append(f"<h2>{_esc(_heading(lang, section))}</h2>")
+            out += [_wrap(s, f'<p class="highlight">{_br(t)}</p>', include_unreviewed) for s, t in entries]
+        elif section == "A+ 모듈":
+            out.append(f"<h2>{_esc(_heading(lang, section))}</h2>")
+            out += [_wrap(s, _aplus(t) or f"<p>{_br(t)}</p>", include_unreviewed) for s, t in entries]
         elif section == "상품 요약":
             out += [_wrap(s, f'<p class="lead">{_br(t)}</p>', include_unreviewed) for s, t in entries]
         elif section == "이미지 문구":

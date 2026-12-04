@@ -14,7 +14,7 @@
 import re
 import unicodedata
 
-from core.config_loader import load_all
+from core.config_loader import load_all, page_structure, parse_count
 from core.numbers import find_unknown, source_quantities
 from core.schemas import Extraction, GeneratedPage, ProductInput, ReviewFlag
 
@@ -175,6 +175,48 @@ def format_review(page: GeneratedPage, marketplace: dict, final_texts: dict[str,
     return flags
 
 
+def structure_review(page: GeneratedPage, marketplace: dict) -> list[ReviewFlag]:
+    """쇼핑몰 출력 뼈대(page_structure)의 섹션 개수와 결과물의 항목 수를 비교한다.
+
+    뼈대가 verified: true 면 '높음'(자기검수가 고침), false 면 '낮음'·[미확인 규칙](사람이 보고 결정).
+    섹션이 통째로 빠졌으면 상품명 항목(항상 있음)에 표시를 붙인다.
+    """
+    if not marketplace:
+        return []
+    structure = page_structure(marketplace)
+    by_section: dict[str, list] = {}
+    for item in page.items:
+        by_section.setdefault(item.section, []).append(item)
+    flags = []
+    tag = "" if structure["verified"] else f"{UNVERIFIED_TAG} "
+    severity = "높음" if structure["verified"] else "낮음"
+    for spec in structure["sections"]:
+        name, (low, high) = spec["section"], parse_count(spec.get("count", 1))
+        if name == "이미지 문구" and page.image_guides:          # 이미지가 있으면 이미지 문구 대신 지시서를 만든다
+            continue
+        n = len(by_section.get(name, []))
+        if n < low or (high is not None and n > high):
+            anchor = (by_section.get(name) or by_section.get("상품명") or page.items[:1])
+            if not anchor:
+                continue
+            want = f"{low}개" if high == low else (f"{low}개 이상" if high is None else f"{low}~{high}개")
+            flags.append(ReviewFlag(
+                source="형식", item_id=anchor[0].id, expression=f"{name} {n}개 / 뼈대 {want}",
+                risk=f"{tag}{marketplace['name']} 출력 뼈대와 항목 수가 다르다({structure['source']}).",
+                suggestion=f"'{name}' 섹션을 {want}로 맞춘다(부족하면 ④에서 직접 추가하거나 다시 생성, 넘치면 거절)",
+                severity=severity,
+            ))
+    extra = sorted({i.section for i in page.items} - {s["section"] for s in structure["sections"]})
+    for name in extra:
+        anchor = by_section[name][0]
+        flags.append(ReviewFlag(
+            source="형식", item_id=anchor.id, expression=f"{name}: 이 쇼핑몰 뼈대에 없는 섹션",
+            risk=f"{tag}{marketplace['name']} 에는 '{name}' 입력칸이 없다({structure['source']}).",
+            suggestion="다른 섹션으로 옮기거나 거절한다", severity=severity,
+        ))
+    return flags
+
+
 def full_review(
     page: GeneratedPage,
     extraction: Extraction,
@@ -182,7 +224,7 @@ def full_review(
     product: ProductInput,
     final_texts: dict[str, str] | None = None,
 ) -> list[ReviewFlag]:
-    """AI 자체 점검 + 규칙 검수 + 근거 검수 + 숫자 검수 + 형식 검수를 합친다."""
+    """AI 자체 점검 + 규칙 검수 + 근거 검수 + 숫자 검수 + 형식 검수(글자 수·출력 뼈대)를 합친다."""
     ai_flags = [ReviewFlag(source="AI", **f.model_dump()) for f in page.risk_flags]
     marketplace = load_all()["marketplaces"].get(product.marketplace, {})
     return (
@@ -191,4 +233,5 @@ def full_review(
         + evidence_review(page, extraction)
         + number_review(page, extraction, product, final_texts)
         + format_review(page, marketplace, final_texts)
+        + structure_review(page, marketplace)
     )

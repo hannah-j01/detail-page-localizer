@@ -11,7 +11,7 @@ import streamlit as st
 from dotenv import load_dotenv
 
 from core import cards, fonts, llm, media, overlay, pipeline, refine, url_import
-from core.config_loader import load_all, marketplaces_for, risk_rules_for
+from core.config_loader import load_all, marketplaces_for, page_structure, risk_rules_for
 from core.edits import COL_BACK, COL_LOCALIZED, COL_ORIGINAL, apply_guide_edits, is_edited, table_rows, with_guides
 from core.export import INCLUDED, compute_metrics, final_texts, to_json, to_markdown, to_zip
 from core.preview import final_images, render_preview
@@ -490,6 +490,12 @@ def step_strategy(mode: str) -> None:
             limit = r.get("limit")
             auto = (f" · 한도 {limit['max_chars']}자 {'자동 적용' if r['verified'] else '초과 시 경고만(미확인)'}") if limit else ""
             st.markdown(f"- {r['rule']}: {r['value']} {'`확인됨`' if r['verified'] else '`미확인`'} · {r['source']}{auto}")
+        structure = page_structure(market)
+        st.markdown(f"**{market['name']} 출력 뼈대** {'`확인됨`' if structure['verified'] else '`미확인`'} · {structure['source']}")
+        st.markdown("  \n".join(
+            f"- {s['section']} × {s.get('count', 1)}" + (f" — {s['note']}" if s.get('note') else "") for s in structure["sections"]))
+        if structure["images"]:
+            st.markdown("**이미지 규격**  \n" + "  \n".join(f"- {k}: {v}" for k, v in structure["images"].items()))
         st.caption(f"설정 검토일: {market['reviewed_at']}")
 
     facts = {f.id: f for f in ex.facts}

@@ -46,6 +46,49 @@ def risk_rules_for(country_id: str, category_id: str) -> list[dict]:
     return rules
 
 
+# 쇼핑몰 설정에 page_structure 가 없을 때 쓰는 기본 뼈대(세로 상세 이미지 중심의 아시아 쇼핑몰 구성).
+DEFAULT_SECTIONS = [
+    {"section": "상품명", "count": 1},
+    {"section": "핵심 소구점", "count": "3+"},
+    {"section": "상품 요약", "count": 1},
+    {"section": "상세 설명", "count": "1+"},
+    {"section": "사용법", "count": "1+"},
+    {"section": "제품 사양", "count": 1},
+    {"section": "FAQ", "count": "3+"},
+    {"section": "이미지 문구", "count": "2+", "note": "입력 이미지가 없을 때만. 이미지가 있으면 대신 image_guides 를 만든다"},
+    {"section": "검색 키워드", "count": 1},
+    {"section": "CTA", "count": 1},
+]
+
+
+def parse_count(count) -> tuple[int, int | None]:
+    """'5' → (5, 5), '3+' → (3, None), '3-5' → (3, 5). 비어 있으면 (0, None)."""
+    text = str(count or "").strip()
+    if not text:
+        return 0, None
+    if text.endswith("+"):
+        return int(text[:-1]), None
+    if "-" in text:
+        low, high = text.split("-", 1)
+        return int(low), int(high)
+    return int(text), int(text)
+
+
+def page_structure(marketplace: dict) -> dict:
+    """쇼핑몰의 출력 뼈대. {"sections": [...], "images": {...}, "verified": bool, "source": str}."""
+    structure = marketplace.get("page_structure") or {}
+    return {
+        "sections": structure.get("sections") or DEFAULT_SECTIONS,
+        "images": structure.get("images") or {},
+        "verified": bool(structure.get("verified")),
+        "source": structure.get("source", "") or "기본 뼈대(쇼핑몰 설정에 page_structure 없음)",
+    }
+
+
+def section_names(marketplace: dict) -> list[str]:
+    return [s["section"] for s in page_structure(marketplace)["sections"]]
+
+
 def context_for(country_id: str, marketplace_id: str, category_id: str) -> dict:
     """AI 프롬프트에 넣을 설정 묶음."""
     cfg = load_all()
