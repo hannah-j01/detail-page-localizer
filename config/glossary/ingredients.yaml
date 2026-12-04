@@ -1,0 +1,124 @@
+id: ingredients
+name: 성분·원료 용어와 현지 검색어 사전
+# 한국 화장품에서 자주 쓰는 성분·원료명의 현지 표기(INCI 영문, 일본어 가타카나, 중국어 간체)와
+# 현지 구매자가 실제로 검색하는 표현. 생성·다듬기 프롬프트에는 입력 자료에 등장하는 용어만 골라 넣는다(core/pipeline.py).
+# 현지 표기는 INCI·일반 표기 기준이고, search(검색어)는 검색량을 확인하지 않은 가설이다.
+verified: false
+reviewed_at: 2026-12-04
+references:
+  - INCI 명칭(원문 미확인), 일본 화장품 성분 표시명칭(원문 미확인)
+terms:
+  - ko: 어성초
+    aliases: [어성초추출물, 약모밀, 약모밀추출물]
+    en: Heartleaf (Houttuynia cordata) extract
+    ja: ドクダミエキス
+    zh: 鱼腥草提取物
+    search: {en: [heartleaf toner, houttuynia cordata, heartleaf 77], ja: [ドクダミ 化粧水, ドクダミ トナー], zh: [鱼腥草 爽肤水, 鱼腥草 水]}
+  - ko: 판테놀
+    aliases: [판테놀, 프로비타민 B5, 비타민B5]
+    en: Panthenol (Pro-Vitamin B5)
+    ja: パンテノール
+    zh: 泛醇（维生素B5）
+    search: {en: [panthenol toner], ja: [パンテノール 化粧水], zh: [泛醇 爽肤水]}
+  - ko: 히알루론산
+    aliases: [히알루론산, 히알루론]
+    en: Hyaluronic acid
+    ja: ヒアルロン酸
+    zh: 透明质酸（玻尿酸）
+    search: {en: [hyaluronic acid toner, hydrating toner], ja: [ヒアルロン酸 化粧水, 保湿 化粧水], zh: [玻尿酸 爽肤水, 保湿水]}
+  - ko: 병풀
+    aliases: [병풀, 센텔라, 시카, 마데카소사이드]
+    en: Centella asiatica (Cica)
+    ja: ツボクサエキス（シカ）
+    zh: 积雪草（CICA）
+    search: {en: [cica toner, centella asiatica], ja: [シカ 化粧水, ツボクサ], zh: [积雪草 爽肤水, CICA]}
+  - ko: 쑥
+    aliases: [쑥, 쑥추출물, 애엽]
+    en: Mugwort (Artemisia) extract
+    ja: ヨモギエキス
+    zh: 艾草提取物
+    search: {en: [mugwort toner, artemisia essence], ja: [ヨモギ 化粧水], zh: [艾草 爽肤水]}
+  - ko: 녹차
+    aliases: [녹차, 녹차추출물]
+    en: Green tea (Camellia sinensis) extract
+    ja: 緑茶エキス（チャ葉エキス）
+    zh: 绿茶提取物
+    search: {en: [green tea toner], ja: [緑茶 化粧水], zh: [绿茶 爽肤水]}
+  - ko: 프로폴리스
+    en: Propolis extract
+    ja: プロポリスエキス
+    zh: 蜂胶提取物
+    search: {en: [propolis toner, propolis ampoule], ja: [プロポリス 化粧水], zh: [蜂胶 精华]}
+  - ko: 세라마이드
+    en: Ceramide
+    ja: セラミド
+    zh: 神经酰胺
+    search: {en: [ceramide toner, barrier repair toner], ja: [セラミド 化粧水], zh: [神经酰胺 爽肤水]}
+  - ko: 나이아신아마이드
+    aliases: [나이아신아마이드, 니아신아마이드, 비타민B3]
+    en: Niacinamide (Vitamin B3)
+    ja: ナイアシンアミド
+    zh: 烟酰胺
+    search: {en: [niacinamide toner], ja: [ナイアシンアミド 化粧水], zh: [烟酰胺 爽肤水]}
+  - ko: 레티놀
+    en: Retinol
+    ja: レチノール
+    zh: 视黄醇（A醇）
+    search: {en: [retinol serum], ja: [レチノール 美容液], zh: [A醇 精华]}
+  - ko: 비타민C
+    aliases: [비타민C, 비타민 C, 아스코빅애씨드, 아스코르브산]
+    en: Vitamin C (Ascorbic acid)
+    ja: ビタミンC（アスコルビン酸）
+    zh: 维生素C（抗坏血酸）
+    search: {en: [vitamin c serum], ja: [ビタミンC 美容液], zh: [维C 精华]}
+  - ko: 콜라겐
+    en: Collagen
+    ja: コラーゲン
+    zh: 胶原蛋白
+    search: {en: [collagen cream], ja: [コラーゲン クリーム], zh: [胶原蛋白 面霜]}
+  - ko: 알로에
+    aliases: [알로에, 알로에베라]
+    en: Aloe vera leaf extract
+    ja: アロエベラ葉エキス
+    zh: 芦荟提取物
+    search: {en: [aloe vera gel], ja: [アロエ ジェル], zh: [芦荟 胶]}
+  - ko: 티트리
+    aliases: [티트리, 티트리오일]
+    en: Tea tree (Melaleuca alternifolia) leaf oil
+    ja: ティーツリー葉油
+    zh: 茶树精油
+    search: {en: [tea tree toner], ja: [ティーツリー 化粧水], zh: [茶树 爽肤水]}
+  - ko: 살리실산
+    aliases: [살리실산, BHA, 살리실릭애씨드]
+    en: Salicylic acid (BHA)
+    ja: サリチル酸（BHA）
+    zh: 水杨酸（BHA）
+    search: {en: [bha toner, salicylic acid toner], ja: [BHA 化粧水], zh: [水杨酸 爽肤水]}
+  - ko: 글리세린
+    en: Glycerin
+    ja: グリセリン
+    zh: 甘油
+    search: {en: [glycerin toner], ja: [グリセリン 化粧水], zh: [甘油 爽肤水]}
+  - ko: 스쿠알란
+    en: Squalane
+    ja: スクワラン
+    zh: 角鲨烷
+    search: {en: [squalane oil], ja: [スクワラン オイル], zh: [角鲨烷 油]}
+  - ko: 달팽이
+    aliases: [달팽이, 달팽이점액, 달팽이 점액]
+    en: Snail secretion filtrate (snail mucin)
+    ja: カタツムリ分泌液（カタツムリエキス）
+    zh: 蜗牛分泌物滤液（蜗牛原液）
+    search: {en: [snail mucin essence], ja: [カタツムリ 美容液], zh: [蜗牛 精华]}
+  - ko: 인삼
+    aliases: [인삼, 홍삼, 진생]
+    en: Ginseng (Panax ginseng) extract
+    ja: 高麗人参エキス（オタネニンジン根エキス）
+    zh: 人参提取物
+    search: {en: [ginseng serum], ja: [高麗人参 美容液], zh: [人参 精华]}
+  - ko: 쌀
+    aliases: [쌀, 쌀추출물, 쌀뜨물, 미강]
+    en: Rice (Oryza sativa) extract
+    ja: コメエキス
+    zh: 大米提取物
+    search: {en: [rice toner], ja: [米 化粧水], zh: [大米 水]}

@@ -9,7 +9,7 @@ from pathlib import Path
 import yaml
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
-KINDS = ("countries", "marketplaces", "categories", "strategies", "risk_rules")
+KINDS = ("countries", "marketplaces", "categories", "strategies", "risk_rules", "glossary")
 
 
 @lru_cache
@@ -87,6 +87,18 @@ def page_structure(marketplace: dict) -> dict:
 
 def section_names(marketplace: dict) -> list[str]:
     return [s["section"] for s in page_structure(marketplace)["sections"]]
+
+
+def glossary_terms(texts: list[str]) -> list[dict]:
+    """config/glossary 의 용어 가운데 입력 자료(texts)에 한국어 표기나 별칭이 등장하는 것만."""
+    haystack = "\n".join(texts)
+    found = []
+    for book in load_all().get("glossary", {}).values():
+        for term in book.get("terms", []):
+            names = [term["ko"], *term.get("aliases", [])]
+            if any(n and n in haystack for n in names):
+                found.append(term)
+    return found
 
 
 def context_for(country_id: str, marketplace_id: str, category_id: str) -> dict:

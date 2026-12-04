@@ -9,7 +9,7 @@ from pathlib import Path
 import yaml
 
 from core import llm
-from core.config_loader import context_for, load_all, page_structure
+from core.config_loader import context_for, glossary_terms, load_all, page_structure
 from core.media import MediaItem, build_media, open_image
 from core.schemas import (
     FIELD_LABELS, Extraction, GeneratedPage, LocateResult, Prefill, ProductInput, ReviewFlag, Revision, Strategy,
@@ -54,6 +54,18 @@ def _product_text(product: ProductInput) -> str:
 def _context_text(product: ProductInput) -> str:
     ctx = context_for(product.country, product.marketplace, product.category)
     return _dump({k: ctx[k] for k in ("country", "marketplace", "category")})
+
+
+def _glossary_text(product: ProductInput, extraction: Extraction, language: str) -> str:
+    """입력 자료에 나오는 성분·원료의 현지 표기와 현지 검색어(config/glossary). 없으면 '(해당 없음)'."""
+    texts = [*product.model_dump().values(), *(f.content for f in extraction.facts)]
+    texts += [t for image in extraction.images for t in image.texts_ko]
+    lines = []
+    for term in glossary_terms([str(t) for t in texts]):
+        local = term.get(language) or term.get("en", "")
+        search = ", ".join(term.get("search", {}).get(language, []))
+        lines.append(f"- {term['ko']} → {local}" + (f" · 현지 검색어: {search}" if search else ""))
+    return "\n".join(lines) if lines else "(해당 없음)"
 
 
 def _structure_text(marketplace: dict) -> str:
@@ -158,6 +170,7 @@ def generate(
         facts=_dump([f.model_dump() for f in extraction.facts]),
         marketplace_name=ctx["marketplace"]["name"],
         structure=_structure_text(ctx["marketplace"]),
+        glossary=_glossary_text(product, extraction, ctx["country"]["language"]),
         # 이미지는 다시 보내지 않고 ①의 분석 결과(텍스트)만 넘긴다 → 이미지 토큰 비용을 한 번만 낸다
         images=_dump([i.model_dump() for i in extraction.images]) if extraction.images else "(이미지 없음)",
     )
@@ -174,6 +187,7 @@ def polish(product: ProductInput, extraction: Extraction, page: GeneratedPage) -
         "polish",
         marketplace_name=ctx["marketplace"]["name"],
         language_name=ctx["country"]["language_name"],
+        glossary=_glossary_text(product, extraction, ctx["country"]["language"]),
         items=_dump([i.model_dump() for i in page.items]),
         image_guides=_dump(guides) if guides else "(없음)",
         context=_context_text(product),

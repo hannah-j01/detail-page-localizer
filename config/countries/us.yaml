@@ -10,6 +10,11 @@ hypotheses:
 writing_style:
   - 짧고 직접적인 문장
   - 효익을 앞에, 근거를 뒤에 배치
+  - 성분명은 INCI 영문 표기(용어 사전 참고), 브랜드명은 영문
+# 현지 구매자가 쓰는 단위를 원래 값 뒤에 괄호로 병기한다. 값 자체는 바꾸지 않고, 환산은 소수 둘째 자리까지(검수가 config/units.yaml 의 환산표로 확인).
+unit_conversions:
+  - {from: ml, to: fl oz, example: "200 ml (6.76 fl oz)"}
+  - {from: g, to: oz, example: "50 g (1.76 oz)"}
 reviewed_at: 2026-10-29
 references:
   - 내부 가설(외부 근거 미확보)

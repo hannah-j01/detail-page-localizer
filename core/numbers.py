@@ -103,14 +103,34 @@ def is_ignored(q: Quantity) -> bool:
     return q.unit in ignore["units"] or (q.value == "1" and q.unit in ignore["value_one_units"])
 
 
+def converted_from(q: Quantity, known: set[Quantity]) -> Quantity | None:
+    """q 가 입력 자료 숫자의 환산값(config/units.yaml 의 conversions)이면 그 원래 숫자. '6.76 fl oz' ← '200ml'.
+
+    결과물에 적힌 자릿수까지 반올림이 맞아야 한다(6.76·6.8·7 은 통과, 6.5 는 아님).
+    """
+    if not q.unit:
+        return None
+    decimals = len(q.value.split(".")[1]) if "." in q.value else 0
+    tolerance = 0.5 * 10 ** -decimals + 1e-9
+    for conv in _config().get("conversions", []):
+        if conv["to"] != q.unit:
+            continue
+        for k in known:
+            if k.unit == conv["from"] and abs(float(k.value) * conv["factor"] - float(q.value)) <= tolerance:
+                return k
+    return None
+
+
 def find_unknown(text: str, known: set[Quantity]) -> list[tuple[Quantity, list[Quantity]]]:
-    """입력 자료(known)에 없는 숫자와, 같은 값이지만 단위가 다른 입력 자료 숫자 목록."""
+    """입력 자료(known)에 없는 숫자와, 같은 값이지만 단위가 다른 입력 자료 숫자 목록. 환산표에 맞는 숫자는 통과."""
     results = []
     for q in sorted(quantities(text), key=lambda q: (q.value, q.unit or "")):
         if is_ignored(q):
             continue
         same_value = [k for k in known if k.value == q.value]
         matched = q in known if q.unit else bool(same_value)
+        if not matched and converted_from(q, known):
+            matched = True
         if not matched:
             results.append((q, same_value))
     return results

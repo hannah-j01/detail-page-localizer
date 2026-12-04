@@ -26,8 +26,19 @@ units:
   usd:     {label: "달러", suffix: ["달러", "ドル", "美元", "usd"], prefix: ["$"]}
   # 위안은 접미사만 쓴다. "¥" 는 엔과 위안 모두에 쓰여 구분할 수 없으므로 엔(jpy)으로 둔다.
   cny:     {label: "위안", suffix: ["위안", "元", "人民币", "cny", "rmb"]}
+  floz:    {label: "fl oz", suffix: ["fl oz", "fl. oz", "fl.oz", "floz", "fluid ounces", "fluid ounce"]}
+  oz:      {label: "oz", suffix: ["oz", "ounces", "ounce", "온스", "オンス", "盎司"]}
+  lb:      {label: "lb", suffix: ["lbs", "lb", "pounds", "pound", "파운드", "ポンド", "磅"]}
   ph:      {label: "pH", prefix: ["ph"]}
   step:    {label: "단계", suffix: ["단계", "段階"], prefix: ["step"]}
+
+# 단위 환산표. 결과물의 '6.76 fl oz' 는 입력의 '200ml' 와 같은 값으로 본다(결과물에 적힌 자릿수까지 반올림이 맞아야 함).
+# 국가 설정(config/countries)의 unit_conversions 에 적힌 단위만 AI 가 병기한다. 여기는 검수가 허용할 환산 관계.
+conversions:
+  - {from: ml, to: floz, factor: 0.033814}
+  - {from: l, to: floz, factor: 33.814}
+  - {from: g, to: oz, factor: 0.035274}
+  - {from: kg, to: lb, factor: 2.20462}
 
 # 한국어 숫자 단어 → 숫자 (뒤에 단위가 올 때만 바꾼다. 예: '두 병째' → '2병째', '세안'은 그대로)
 korean_number_words: {한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10}
