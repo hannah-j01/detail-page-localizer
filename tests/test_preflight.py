@@ -114,3 +114,11 @@ def test_placeholders_with_explanations_and_other_brackets_are_flagged():
     flagged = [(f.item_id, f.expression) for f in placeholder_checks(page)]
     assert [i for i, _ in flagged] == ["S1", "S2", "S2"]
     assert all(INPUT_TAG in f.risk for f in placeholder_checks(page))
+
+
+def test_placeholder_variants_from_live_run_are_detected():
+    """실제 호출(2026-12-07, Qoo10)에서 AI 가 쓴 빈칸 표기."""
+    from core.preflight import PLACEHOLDER
+    assert PLACEHOLDER.search("全成分:【要追加:全成分表示】")
+    assert PLACEHOLDER.search("輸入元(製造販売元):【要追加:名称・所在地】")
+    assert not PLACEHOLDER.search("【拭き取りケア】洗顔後、コットンに含ませます。")

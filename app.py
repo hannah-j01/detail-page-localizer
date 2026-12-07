@@ -710,7 +710,7 @@ def marketplace_section(mode: str) -> None:
     c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
     targets = c1.multiselect("추가로 만들 쇼핑몰", available, format_func=label, key="ws_targets")
     if mode == "live":
-        st.caption("쇼핑몰 하나에 AI 호출 2~7회가 더 듭니다(시험 실행 기준 약 $0.7~1.5, 4~8분). 다른 나라 쇼핑몰은 전략 추천 1회가 추가됩니다.")
+        st.caption("쇼핑몰 하나에 AI 호출 2~7회가 더 듭니다(시험 실행 기준 약 $0.7~1.7, 4~9분). 다른 나라 쇼핑몰은 전략 추천 1회가 추가됩니다.")
     if c2.button("선택한 쇼핑몰용 만들기", disabled=not targets, width="stretch"):
         save_workspace()
         base = ss.workspaces[current]

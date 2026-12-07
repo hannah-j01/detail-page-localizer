@@ -20,7 +20,7 @@ INPUT_TAG = "[입력 필요]"
 # 괄호([ ] ［ ］ 【 】 〔 〕) 안에 '채워야 함'을 뜻하는 말이 있으면 빈칸으로 본다. 앞뒤에 설명이 붙어도 잡는다
 # (예: [To be added — full INCI list], 【要確認・掲載前に記入】).
 _OPEN, _CLOSE, _INSIDE = r"[［\[【〔]", r"[］\]】〕]", r"[^［\[【〔］\]】〕\n]{0,80}"
-_WORDS = (r"要追記|要確認|未記入|要記入|掲載前に記入|確認中|확인 필요|입력 필요|추가 필요|기입 필요|待补充|待填写|待确认|"
+_WORDS = (r"要追記|要追加|要入力|要補足|追記予定|記入予定|要確認|未記入|要記入|掲載前に記入|確認中|확인 필요|입력 필요|추가 필요|기입 필요|待补充|待填写|待确认|"
           r"TBD|TBA|TODO|to be (?:added|confirmed|determined|provided|filled|updated|supplied)|"
           r"insert\b|placeholder|add .{0,40}here")
 PLACEHOLDER = re.compile(rf"{_OPEN}{_INSIDE}(?:{_WORDS}){_INSIDE}{_CLOSE}|\bTB[DA]\b", re.IGNORECASE)
