@@ -24,7 +24,10 @@ def test_limit_config_is_well_formed():
             assert isinstance(lim["max_chars"], int) and lim["max_chars"] > 0
             assert lim.get("unit", "chars") in ("chars", "fullwidth")
     assert any(l["section"] == "상품명" for l in format_limits(CFG["marketplaces"]["amazon_us"]))
-    assert format_limits(CFG["marketplaces"]["rakuten"]) == []          # 한도를 모르는 쇼핑몰은 검사하지 않는다
+    assert format_limits(CFG["marketplaces"]["tmall_global"]) == []  
+    rakuten = {l["section"]: l for l in format_limits(CFG["marketplaces"]["rakuten"])}
+    assert rakuten["상품명"]["max_chars"] == 127 and rakuten["캐치카피"]["max_chars"] == 87 and not rakuten["상품명"]["verified"]
+    assert text_length("あ" * 127 + "ab", "fullwidth") == 128      # 전각 1, 반각 0.5 = 라쿠텐 바이트 규칙(전각 2, 반각 1)의 절반        # 한도를 모르는 쇼핑몰은 검사하지 않는다
 
 
 def test_text_length_units():
