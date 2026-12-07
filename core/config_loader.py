@@ -106,7 +106,8 @@ def context_for(country_id: str, marketplace_id: str, category_id: str) -> dict:
     cfg = load_all()
     return {
         "country": cfg["countries"][country_id],
-        "marketplace": cfg["marketplaces"][marketplace_id],
+        # design(디자인 조립용 문법)은 코드만 쓰므로 프롬프트에 넣지 않는다
+        "marketplace": {k: v for k, v in cfg["marketplaces"][marketplace_id].items() if k != "design"},
         "category": cfg["categories"][category_id],
         "strategies": list(cfg["strategies"].values()),
         "risk_rules": risk_rules_for(country_id, category_id),

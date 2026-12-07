@@ -114,3 +114,18 @@ def test_one_click_runs_to_review_with_everything_folded():
     assert any("사람이 볼 항목은 6개" in s.value for s in at.success)      # 문구 5 + 이미지 지시서 I4(빈칸)
     shown = {t.key[4:] for t in at.text_area if t.key and t.key.startswith("txt_")}
     assert shown == {"S1", "S3", "S4", "S10", "S17"}
+
+
+def test_step_view_shows_one_item_and_buttons_decide_and_move(reviewed: AppTest):
+    at = reviewed.toggle(key="review_step").set_value(True).run()
+    assert not at.exception
+    shown = [t.key for t in at.text_area if t.key and t.key.startswith("txt_")]
+    assert len(shown) == 1                                   # 한 번에 한 항목만
+    first = shown[0][4:]
+    at = at.button(key="step_reject").click().run()
+    assert not at.exception and at.session_state[f"dec_{first}"] == "거절" and at.session_state["review_idx"] == 1
+    at = at.button(key="step_prev").click().run()
+    assert at.session_state["review_idx"] == 0
+    at = at.button(key="step_accept").click().run()
+    assert at.session_state[f"dec_{first}"] == "수락"
+    at.toggle(key="review_step").set_value(False).run()

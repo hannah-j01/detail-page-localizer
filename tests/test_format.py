@@ -24,7 +24,7 @@ def test_limit_config_is_well_formed():
             assert isinstance(lim["max_chars"], int) and lim["max_chars"] > 0
             assert lim.get("unit", "chars") in ("chars", "fullwidth")
     assert any(l["section"] == "상품명" for l in format_limits(CFG["marketplaces"]["amazon_us"]))
-    assert format_limits(CFG["marketplaces"]["qoo10_jp"]) == []          # 한도를 모르는 쇼핑몰은 검사하지 않는다
+    assert format_limits(CFG["marketplaces"]["rakuten"]) == []          # 한도를 모르는 쇼핑몰은 검사하지 않는다
 
 
 def test_text_length_units():

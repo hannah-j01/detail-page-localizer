@@ -70,3 +70,35 @@ def test_width_accent_and_empty_input():
     assert design.accent_from(Image.new("RGB", (50, 50), "white")) == design.DEFAULT_ACCENT   # 무채색 사진이면 기본색
     assert design.render([], "ja") is None
     assert design.render([("검색 키워드", "toner")], "en") is None
+
+
+def test_layout_comes_from_marketplace_config():
+    from core.config_loader import context_for, load_all
+    markets = load_all()["marketplaces"]
+    amazon, qoo10 = design.layout_for(markets["amazon_us"]), design.layout_for(markets["qoo10_jp"])
+    assert (amazon.format, amazon.width) == ("square", 1600) and "closing" not in amazon.sections
+    assert (qoo10.format, qoo10.width) == ("long", 800) and not qoo10.verified
+    assert design.layout_for({}) == design.Layout() and design.layout_for(None).format == "long"
+    assert "design" not in context_for("jp", "qoo10_jp", next(iter(load_all()["categories"])))["marketplace"]      # 프롬프트에는 넣지 않는다
+
+
+def test_square_layout_makes_one_to_one_cards_without_long_image():
+    page, items = demo_items()
+    layout = design.Layout(format="square", width=600, sections=("hero", "points", "spec", "faq"), per_card=2)
+    result = design.render(items, page.language, photos=[photo()], layout=layout)
+    assert result.format == "square" and result.full is None and (result.width, result.height) == (600, 600)
+    names = [name for name, _ in result.parts]
+    assert names[0] == "01_hero.jpg" and not any("closing" in n or "story" in n for n in names)
+    assert sum("points" in n for n in names) == 2            # 소구점 3개 → 2 + 1 이 아니라 균형 있게 2장
+    for _, data in result.parts:
+        assert Image.open(io.BytesIO(data)).size == (600, 600)
+
+
+def test_chunks_are_balanced_and_spacing_changes_height():
+    assert [len(c) for c in design._chunks(list(range(5)), 3)] == [3, 2]
+    assert [len(c) for c in design._chunks(list(range(4)), 3)] == [2, 2]
+    assert design._chunks([], 3) == []
+    page, items = demo_items()
+    loose = design.render(items, page.language, layout=design.Layout(spacing=1.0))
+    tight = design.render(items, page.language, layout=design.Layout(spacing=0.8))
+    assert tight.height < loose.height and len(tight.parts) == len(loose.parts)

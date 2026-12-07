@@ -43,3 +43,12 @@ page_structure:
     main_white: true   # 화면에서 1번 이미지의 테두리 색을 재서 흰 배경이 아니면 경고한다(core/preflight.py)
     main: 메인 이미지 800×800px 정사각형, 흰 배경 권장(2차 자료)
     layout: 상세 이미지 폭 790px 권장, 장당 용량 제한 있음(2차 자료). 세로 긴 이미지는 조각별로 등록
+# 디자인 상세페이지 자동 조립(core/design.py)의 쇼핑몰별 문법. 근거는 page_structure.images 와 같다(미확인).
+design:
+  verified: false
+  source: 2차 자료(page_structure.images 와 같음)
+  format: long
+  width: 790
+  sections: [hero, points, story, howto, spec, faq, closing]
+  spacing: 1.0
+  note: 폭 790px 세로 상세 이미지. 장당 용량 제한이 있어 섹션별 이미지로 등록

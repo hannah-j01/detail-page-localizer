@@ -876,6 +876,11 @@ def step_review() -> None:
                 st.caption(f"자동 수락되어 숨긴 항목 {hidden}개. 모두 보려면 '검수 필요 항목만 보기'를 끄세요.")
             if not items and not guides:
                 st.success("검수가 필요한 항목이 없습니다. 모든 문구와 지시서가 검수를 통과했습니다.")
+            ordered_guides = sorted(guides, key=lambda g: (g.recommended_order == 0, g.recommended_order))
+            if st.toggle("한 항목씩 보기", key="review_step",
+                         help="검수할 항목을 하나씩 넘기며 봅니다. 단축키: Alt+A 수락 후 다음, Alt+X 거절 후 다음, Alt+J 이전, Alt+K 다음"):
+                step_view(items, ordered_guides, facts, by_item, auto_items, auto_guides, limits)
+                items, guides = [], []
             section = None
             for item in items:
                 if item.section != section:
@@ -889,11 +894,40 @@ def step_review() -> None:
                     "'바꾸면 안 되는 요소'는 이미지 편집 중 제품 외형·인증 표시·수치가 왜곡되지 않았는지 확인하는 목록입니다."
                 )
                 thumbs = media_by_id()
-                for g in sorted(guides, key=lambda g: (g.recommended_order == 0, g.recommended_order)):
+                for g in ordered_guides:
                     guide_card(g, thumbs, by_item.get(g.image_id, []), auto=g.image_id in auto_guides)
     if prev_box is not None:
         with prev_box:
             preview_panel(edited_page, product, decisions, guide_decisions)
+
+
+def _step_move(delta: int, key: str | None = None, status: str | None = None) -> None:
+    """스텝 뷰 버튼 콜백: 결정을 적고(있으면) 위치를 옮긴다."""
+    if key and status:
+        ss[key] = status
+    ss.review_idx = ss.get("review_idx", 0) + delta
+
+
+def step_view(items: list, guides: list, facts: dict, by_item: dict, auto_items: set, auto_guides: set, limits: list) -> None:
+    """검수할 항목을 한 번에 하나만 보여 준다(문구 → 이미지 지시서 순). 긴 카드 목록을 스크롤하지 않아도 된다."""
+    sequence = [("item", i) for i in items] + [("guide", g) for g in guides]
+    if not sequence:
+        return
+    idx = min(max(0, ss.get("review_idx", 0)), len(sequence) - 1)
+    ss.review_idx = idx
+    kind, obj = sequence[idx]
+    key = f"dec_{obj.id}" if kind == "item" else f"gdec_{obj.image_id}"
+    name = f"{obj.section} · {obj.id}" if kind == "item" else f"이미지 지시서 · {obj.image_id}"
+    st.progress((idx + 1) / len(sequence), text=f"{idx + 1} / {len(sequence)} — {name}")
+    b1, b2, b3, b4 = st.columns(4)
+    b1.button("← 이전", key="step_prev", shortcut="Alt+J", disabled=idx == 0, on_click=_step_move, args=(-1,), width="stretch")
+    b2.button("수락 후 다음", key="step_accept", shortcut="Alt+A", type="primary", on_click=_step_move, args=(1, key, "수락"), width="stretch")
+    b3.button("거절 후 다음", key="step_reject", shortcut="Alt+X", on_click=_step_move, args=(1, key, "거절"), width="stretch")
+    b4.button("다음 →", key="step_next", shortcut="Alt+K", disabled=idx == len(sequence) - 1, on_click=_step_move, args=(1,), width="stretch")
+    if kind == "item":
+        item_card(obj, facts, by_item.get(obj.id, []), auto=obj.id in auto_items, limits=limits)
+    else:
+        guide_card(obj, media_by_id(), by_item.get(obj.image_id, []), auto=obj.image_id in auto_guides)
 
 
 # ── ⑤ 내보내기 ──────────────────────────────────────────────
@@ -902,10 +936,16 @@ def design_section(page, decisions: dict):
     st.subheader("디자인 상세페이지 (자동 조립)")
     st.caption("수락·직접 수정한 문구를 첫 화면 → 소구점 → 제품 소개 → 사용법 → 사양 → FAQ → 마무리 순서의 디자인 이미지로 자동 조립합니다. "
                "제품 사진을 올리면 첫 화면과 소개 사이에 들어가고, 강조색은 첫 사진에서 뽑습니다. 검색 키워드처럼 구매자에게 보이지 않는 칸은 넣지 않습니다.")
+    marketplace = CFG["marketplaces"][ss.product.marketplace]
+    layout = design.layout_for(marketplace)
+    shape = "1:1 카드 여러 장(갤러리 보조 이미지)" if layout.format == "square" else "세로 통이미지"
+    st.info(f"**{marketplace['name']} 형식** — {shape}, 폭 {layout.width}px. {layout.note}"
+            + ("" if layout.verified else "  \n⚠ 이 규격은 공식 문서로 확인하지 못한 값입니다. 올리기 전에 쇼핑몰 안내에서 확인하세요."))
+    widths = sorted(set(design.WIDTHS) | {layout.width})
     c1, c2, c3 = st.columns([3, 1, 1])
     uploads = c1.file_uploader("제품 사진 (선택, 여러 장 가능 · 한국어 글자가 없는 사진)", type=["jpg", "jpeg", "png", "webp"],
                                accept_multiple_files=True, key="design_photos")
-    width = c2.selectbox("이미지 폭(px)", design.WIDTHS, index=design.WIDTHS.index(design.BASE_WIDTH), key="design_width",
+    width = c2.selectbox("이미지 폭(px)", widths, index=widths.index(layout.width), key=f"design_width_{marketplace['id']}",
                          help="쇼핑몰 상세 영역의 폭에 맞춥니다. 정확한 규격은 쇼핑몰 안내에서 확인하세요.")
     custom = c3.toggle("강조색 직접 고르기", key="design_custom_color")
     accent = None
@@ -923,7 +963,7 @@ def design_section(page, decisions: dict):
         st.caption("데모 모드: 제품 사진을 올리지 않아 예시 제품 그림을 넣었습니다.")
     items = [(i.section, decisions[i.id]["text"]) for i in page.items if decisions[i.id]["status"] in INCLUDED]
     try:
-        result = design.render(items, page.language, width, photos, accent)
+        result = design.render(items, page.language, width, photos, accent, layout)
     except fonts.FontError as e:
         st.error(str(e))
         return None
@@ -932,11 +972,19 @@ def design_section(page, decisions: dict):
         return None
     if result.omitted:
         st.warning("빈칸 표시가 남은 줄은 디자인에서 뺐습니다. ④에서 내용을 채우면 다시 들어갑니다: " + " / ".join(result.omitted))
-    st.caption(f"폭 {result.width}px · 세로 {result.height:,}px · 섹션 {len(result.parts)}개")
+    if result.format == "square":
+        st.caption(f"{result.width}×{result.height}px 카드 {len(result.parts)}장")
+    else:
+        st.caption(f"폭 {result.width}px · 세로 {result.height:,}px · 섹션 {len(result.parts)}개")
     with st.expander("디자인 상세페이지 보기", expanded=True):
         box = st.container(height=PANEL_HEIGHT)
-        for _, data in result.parts:
-            box.image(data, width=min(result.width, 560))
+        if result.format == "square":
+            cols = box.columns(3)
+            for n, (name, data) in enumerate(result.parts):
+                cols[n % 3].image(data, caption=name)
+        else:
+            for _, data in result.parts:
+                box.image(data, width=min(result.width, 560))
     return result
 
 
@@ -982,9 +1030,11 @@ def step_export() -> None:
         if designed.full:
             d1.download_button("디자인 상세페이지 통이미지 (JPG)", designed.full, f"{stem}_{page.language}_{designed.width}px.jpg",
                                "image/jpeg", type="primary", help="쇼핑몰 상세 영역에 그대로 올리는 세로 통이미지 한 장")
+        elif designed.format == "square":
+            d1.caption("이 쇼핑몰은 세로 통이미지 대신 1:1 카드로 나눠 올립니다. 오른쪽 ZIP 을 받으세요.")
         else:
             d1.info("세로가 너무 길어 통이미지 한 장으로 저장할 수 없습니다. 섹션별 이미지를 쓰세요.")
-        d2.download_button(f"디자인 섹션별 이미지 ZIP ({len(designed.parts)}장)", to_zip(dict(designed.parts)),
+        d2.download_button(f"디자인 {'카드' if designed.format == 'square' else '섹션별 이미지'} ZIP ({len(designed.parts)}장)", to_zip(dict(designed.parts)),
                            f"{stem}_{page.language}_design.zip", "application/zip",
                            help="섹션마다 나눈 이미지. 이미지 장수·크기 제한이 있는 쇼핑몰에 씁니다.")
     package = to_zip({"index.html": html_doc, f"{stem}_{page.language}.md": md, f"{stem}_{page.language}.json": js,

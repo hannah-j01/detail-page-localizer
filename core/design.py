@@ -14,7 +14,7 @@
 import colorsys
 import io
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -45,6 +45,34 @@ LABELS = {
 SPLIT = re.compile(r"\s+[—–]\s+|\s*[｜|]\s*|\s+-\s+")
 STEP_PREFIX = re.compile(r"^\s*(?:STEP\s*\d+|ステップ\s*\d+|步骤\s*\d+|\d+|[①-⑳])\s*[.．:：)）、]?\s*", re.I)
 QA_PAIR = re.compile(r"(?:Q|質問|问|問)\s*[.．:：]\s*(.+?)\s*(?:/|\n)?\s*(?:A|回答|答)\s*[.．:：]\s*(.+?)(?=\n\s*(?:Q|質問|问|問)\s*[.．:：]|\Z)", re.S)
+
+
+# ── 쇼핑몰별 디자인 문법 ─────────────────────────────────────
+SECTION_NAMES = ("hero", "points", "story", "howto", "spec", "faq", "closing")
+
+
+@dataclass
+class Layout:
+    """쇼핑몰마다 다른 디자인 문법(config/marketplaces/*.yaml 의 design). 설정이 없으면 세로 통이미지 기본값."""
+    format: str = "long"                    # long: 세로 통이미지 한 장 / square: 1:1 카드 여러 장(갤러리용)
+    width: int = BASE_WIDTH
+    sections: tuple[str, ...] = SECTION_NAMES
+    spacing: float = 1.0                    # 여백 배율. 1 보다 작으면 촘촘하게
+    per_card: int = 2                       # square 에서 카드 한 장에 넣는 소구점·질문 수
+    note: str = ""
+    verified: bool = False
+    source: str = ""
+
+
+def layout_for(marketplace: dict | None) -> Layout:
+    cfg = (marketplace or {}).get("design") or {}
+    sections = tuple(s for s in cfg.get("sections", SECTION_NAMES) if s in SECTION_NAMES) or SECTION_NAMES
+    return Layout(
+        format="square" if cfg.get("format") == "square" else "long",
+        width=int(cfg.get("width", BASE_WIDTH)), sections=sections,
+        spacing=float(cfg.get("spacing", 1.0)), per_card=max(1, int(cfg.get("per_card", 2))),
+        note=cfg.get("note", ""), verified=bool(cfg.get("verified")), source=cfg.get("source", ""),
+    )
 
 
 # ── 내용 정리 ────────────────────────────────────────────────
@@ -160,6 +188,7 @@ def _mix(color, other, t: float):
 @dataclass
 class Theme:
     accent: tuple[int, int, int] = DEFAULT_ACCENT
+    spacing: float = 1.0
 
     @property
     def tint(self):
@@ -178,8 +207,8 @@ class Theme:
 class Block:
     """섹션 하나를 그리는 캔버스. 넉넉한 높이에 그린 뒤 쓴 만큼만 잘라 낸다."""
 
-    def __init__(self, width: int, language: str, bg, height: int = 6000):
-        self.w, self.language, self.bg = width, language, bg
+    def __init__(self, width: int, language: str, bg, spacing: float = 1.0, height: int = 6000):
+        self.w, self.language, self.bg, self.spacing = width, language, bg, spacing
         self.k = width / BASE_WIDTH
         self.img = Image.new("RGB", (width, height), bg)
         self.d = ImageDraw.Draw(self.img)
@@ -222,7 +251,7 @@ class Block:
         return line_h * len(lines)
 
     def space(self, v: float) -> None:
-        self.y += self.s(v)
+        self.y += self.s(v * self.spacing)
         self._grow(self.y + 200)
 
     def label(self, text: str, theme: Theme) -> None:
@@ -254,7 +283,7 @@ def _paste_rounded(block: Block, photo: Image.Image, radius: int) -> None:
 
 # ── 섹션 ────────────────────────────────────────────────────
 def _hero(c: Content, width: int, language: str, theme: Theme, photo: Image.Image | None) -> Image.Image:
-    b = Block(width, language, theme.tint)
+    b = Block(width, language, theme.tint, theme.spacing)
     big, small = headline(c)
     b.space(110)
     b.text(big, 56 if len(big) <= 24 else 46, True, theme.deep, align="center", gap_after=22)
@@ -269,11 +298,11 @@ def _hero(c: Content, width: int, language: str, theme: Theme, photo: Image.Imag
     return b.done(110)
 
 
-def _points(c: Content, width: int, language: str, theme: Theme) -> Image.Image:
-    b = Block(width, language, WHITE)
+def _points(c: Content, width: int, language: str, theme: Theme, start: int = 1) -> Image.Image:
+    b = Block(width, language, WHITE, theme.spacing)
     b.label(LABELS[language]["points"], theme)
     inner = width - 2 * b.margin
-    for n, (title, body) in enumerate(c.points, 1):
+    for n, (title, body) in enumerate(c.points, start):
         pad, num_w = b.s(34), b.s(84)
         text_w = inner - 2 * pad - num_w
         top = b.y
@@ -299,7 +328,7 @@ def _points(c: Content, width: int, language: str, theme: Theme) -> Image.Image:
 
 
 def _story(c: Content, width: int, language: str, theme: Theme, photos: list[Image.Image]) -> Image.Image:
-    b = Block(width, language, theme.soft)
+    b = Block(width, language, theme.soft, theme.spacing)
     b.label(LABELS[language]["story"], theme)
     extra = list(photos)
     align = "center" if all(len(body) <= 120 for _, body in c.story) else "left"
@@ -319,7 +348,7 @@ def _story(c: Content, width: int, language: str, theme: Theme, photos: list[Ima
 
 
 def _howto(c: Content, width: int, language: str, theme: Theme) -> Image.Image:
-    b = Block(width, language, WHITE)
+    b = Block(width, language, WHITE, theme.spacing)
     b.label(LABELS[language]["howto"], theme)
     inner = width - 2 * b.margin
     for n, step in enumerate(c.steps, 1):
@@ -343,7 +372,7 @@ def _howto(c: Content, width: int, language: str, theme: Theme) -> Image.Image:
 
 
 def _spec(c: Content, width: int, language: str, theme: Theme) -> Image.Image:
-    b = Block(width, language, theme.soft)
+    b = Block(width, language, theme.soft, theme.spacing)
     b.label(LABELS[language]["spec"], theme)
     inner = width - 2 * b.margin
     key_w = int(inner * 0.32)
@@ -372,7 +401,7 @@ def _spec(c: Content, width: int, language: str, theme: Theme) -> Image.Image:
 
 
 def _faq(c: Content, width: int, language: str, theme: Theme) -> Image.Image:
-    b = Block(width, language, WHITE)
+    b = Block(width, language, WHITE, theme.spacing)
     b.label(LABELS[language]["faq"], theme)
     inner = width - 2 * b.margin
     pad, mark = b.s(30), b.s(44)
@@ -396,7 +425,7 @@ def _faq(c: Content, width: int, language: str, theme: Theme) -> Image.Image:
 
 
 def _closing(c: Content, width: int, language: str, theme: Theme) -> Image.Image:
-    b = Block(width, language, theme.accent)
+    b = Block(width, language, theme.accent, theme.spacing)
     b.space(96)
     text = c.cta or headline(c)[0]
     b.text(text, 38 if len(text) <= 40 else 30, True, WHITE, x=b.s(84), max_w=width - 2 * b.s(84), align="center")
@@ -417,30 +446,85 @@ def _jpeg(img: Image.Image) -> bytes:
     return buffer.getvalue()
 
 
+def _chunks(seq: list, n: int) -> list[list]:
+    """한 묶음에 최대 n 개씩, 묶음 크기가 비슷하도록 나눈다(5개·최대 3 → 3 + 2, 4개·최대 3 → 2 + 2)."""
+    if not seq:
+        return []
+    groups = -(-len(seq) // n)
+    size = -(-len(seq) // groups)
+    return [seq[i:i + size] for i in range(0, len(seq), size)]
+
+
+def _square(img: Image.Image) -> Image.Image:
+    """섹션 이미지를 1:1 카드에 담는다. 짧으면 위아래 여백을 주고, 길면 줄여서 가운데에 놓는다."""
+    side = img.width
+    canvas = Image.new("RGB", (side, side), img.getpixel((2, 2)))
+    if img.height > side:
+        img = img.resize((max(1, round(img.width * side / img.height)), side), Image.LANCZOS)
+    canvas.paste(img, ((side - img.width) // 2, (side - img.height) // 2))
+    return canvas
+
+
 def render_sections(
-    items: list[tuple[str, str]], language: str, width: int = BASE_WIDTH,
-    photos: list[bytes] | None = None, accent: tuple[int, int, int] | None = None,
+    items: list[tuple[str, str]], language: str, width: int | None = None,
+    photos: list[bytes] | None = None, accent: tuple[int, int, int] | None = None, layout: Layout | None = None,
 ) -> list[tuple[str, Image.Image]]:
-    """(섹션 이름, 이미지) 목록. items 는 (섹션, 최종 문구) — 수락한 항목만 넘긴다. 문구가 하나도 없으면 빈 목록."""
+    """(섹션 이름, 이미지) 목록. items 는 (섹션, 최종 문구) — 수락한 항목만 넘긴다. 문구가 하나도 없으면 빈 목록.
+
+    layout 이 쇼핑몰별 문법을 정한다: 넣을 섹션과 순서, 여백, 세로 통이미지(long)인지 1:1 카드(square)인지.
+    square 는 소구점·질문·소개 블록을 per_card 개까지 나눠 카드 한 장이 읽을 만한 양이 되게 하고, 제목 없는 설명문은 뺀다.
+    """
+    layout = layout or Layout()
+    width = width or layout.width
     language = language[:2] if language[:2] in LABELS else "en"
     c = build_content(items)
     pictures = [_open(p) for p in photos or []]
-    theme = Theme(accent or accent_from(pictures[0] if pictures else None))
+    theme = Theme(accent or accent_from(pictures[0] if pictures else None), layout.spacing)
+    square = layout.format == "square"
+    first = pictures[0] if pictures else None
+
+    def hero():
+        return [_hero(c, width, language, theme, first)] if (c.name or c.catch or c.points) else []
+
+    def points():
+        if not square:
+            return [_points(c, width, language, theme)] if c.points else []
+        out, start = [], 1
+        for chunk in _chunks(c.points, layout.per_card):
+            out.append(_points(replace(c, points=chunk), width, language, theme, start=start))
+            start += len(chunk)
+        return out
+
+    def story():
+        if not square:
+            return [_story(c, width, language, theme, pictures[1:])] if c.story else []
+        extra = pictures[1:]
+        titled = [s for s in c.story if s[0]] or c.story      # 제목 없는 긴 설명문은 텍스트 칸에 들어가므로 카드에서는 뺀다
+        return [_story(replace(c, story=chunk), width, language, theme, [extra.pop(0)] if extra else [])
+                for chunk in _chunks(titled, layout.per_card)]
+
+    def howto():
+        return [_howto(c, width, language, theme)] if c.steps else []
+
+    def spec():
+        return [_spec(c, width, language, theme)] if c.specs else []
+
+    def faq():
+        groups = _chunks(c.faqs, layout.per_card) if square else ([c.faqs] if c.faqs else [])
+        return [_faq(replace(c, faqs=g), width, language, theme) for g in groups]
+
+    def closing():
+        return [_closing(c, width, language, theme)] if (c.cta or c.name) else []
+
+    makers = {"hero": hero, "points": points, "story": story, "howto": howto, "spec": spec, "faq": faq, "closing": closing}
     sections: list[tuple[str, Image.Image]] = []
-    if c.name or c.catch or c.points:
-        sections.append(("hero", _hero(c, width, language, theme, pictures[0] if pictures else None)))
-    if c.points:
-        sections.append(("points", _points(c, width, language, theme)))
-    if c.story:
-        sections.append(("story", _story(c, width, language, theme, pictures[1:])))
-    if c.steps:
-        sections.append(("howto", _howto(c, width, language, theme)))
-    if c.specs:
-        sections.append(("spec", _spec(c, width, language, theme)))
-    if c.faqs:
-        sections.append(("faq", _faq(c, width, language, theme)))
-    if sections and (c.cta or c.name):
-        sections.append(("closing", _closing(c, width, language, theme)))
+    for name in layout.sections:
+        if name == "closing" and not sections:      # 마무리 띠만 있는 이미지는 만들지 않는다
+            continue
+        images = makers[name]()
+        for n, img in enumerate(images, 1):
+            label = name if len(images) == 1 else f"{name}_{n}"
+            sections.append((label, _square(img) if square else img))
     return sections
 
 
@@ -457,27 +541,30 @@ def join(sections: list[tuple[str, Image.Image]]) -> Image.Image:
 @dataclass
 class Design:
     width: int
-    height: int
+    height: int                             # 통이미지 세로(1:1 카드면 카드 한 장의 세로)
     accent: tuple[int, int, int]
-    full: bytes | None                      # 통이미지 JPEG. 세로가 JPEG 한도를 넘으면 None(섹션별 이미지만)
+    full: bytes | None                      # 통이미지 JPEG. 1:1 카드 형식이거나 세로가 JPEG 한도를 넘으면 None
     parts: list[tuple[str, bytes]]          # (파일 이름, JPEG) 섹션별 이미지, 순서대로
     omitted: list[str] = field(default_factory=list)   # 빈칸 표시가 남아 뺀 줄(사람이 채워야 한다)
+    format: str = "long"
 
 
 def render(
-    items: list[tuple[str, str]], language: str, width: int = BASE_WIDTH,
-    photos: list[bytes] | None = None, accent: tuple[int, int, int] | None = None,
+    items: list[tuple[str, str]], language: str, width: int | None = None,
+    photos: list[bytes] | None = None, accent: tuple[int, int, int] | None = None, layout: Layout | None = None,
 ) -> Design | None:
     """디자인 상세페이지를 만든다. 그릴 문구가 없으면 None. 글꼴이 없으면 fonts.FontError."""
-    sections = render_sections(items, language, width, photos, accent)
+    layout = layout or Layout()
+    sections = render_sections(items, language, width, photos, accent, layout)
     if not sections:
         return None
-    page = join(sections)
     pictures = [_open(p) for p in photos or []]
+    square = layout.format == "square"
+    page = None if square else join(sections)
     return Design(
-        width=page.width, height=page.height,
+        width=sections[0][1].width, height=sections[0][1].height if square else page.height,
         accent=accent or accent_from(pictures[0] if pictures else None),
-        full=_jpeg(page) if page.height <= MAX_JPEG_HEIGHT else None,
+        full=_jpeg(page) if page is not None and page.height <= MAX_JPEG_HEIGHT else None,
         parts=[(f"{n:02d}_{name}.jpg", _jpeg(img)) for n, (name, img) in enumerate(sections, 1)],
-        omitted=build_content(items).omitted,
+        omitted=build_content(items).omitted, format=layout.format,
     )

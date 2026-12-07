@@ -63,3 +63,13 @@ page_structure:
     gallery: 보조 이미지 최대 8장(일반적으로 7장까지 표시). 인포그래픽(핵심 성분·효익), 사용 장면, 크기 비교, 전성분 라벨
     layout: 한국식 세로 통이미지는 그대로 쓰지 않는다. 조각(I1 …)마다 1:1 정사각형 카드로 재구성하도록 지시서를 만들고, 글자는 모바일에서 읽히는 크기로
     detail: "세로 상세 이미지는 A+ 콘텐츠 모듈(예: 970×600 표준 이미지+텍스트) 안에서만 쓴다"
+# 디자인 상세페이지 자동 조립(core/design.py)의 쇼핑몰별 문법. 근거는 page_structure.images 와 같다(미확인).
+design:
+  verified: false
+  source: 2차 자료(page_structure.images 와 같음). 세로 통이미지를 올릴 칸이 없어 갤러리 보조 이미지(1:1)로 나눈다
+  format: square        # long: 세로 통이미지 한 장 / square: 1:1 카드 여러 장
+  width: 1600
+  sections: [hero, points, story, howto, spec, faq]
+  per_card: 3           # 카드 한 장에 넣는 소구점·질문·소개 블록의 최대 수
+  spacing: 1.0
+  note: 갤러리 보조 이미지용 1:1 카드. 메인 이미지(흰 배경 제품 단독)는 따로 준비해야 하고, 판촉성 마무리 띠(CTA)는 넣지 않는다. 보조 이미지는 8장까지 권장(2차 자료)
