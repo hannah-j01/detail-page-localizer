@@ -121,3 +121,31 @@ def test_locate_live_request_sends_only_target_images(monkeypatch):
     assert sum(b["type"] == "image" for b in blocks) == 2
     assert blocks[0]["text"].startswith("[이미지 I2]")
     assert "판테놀" in blocks[-1]["text"] and "{{" not in blocks[-1]["text"]
+
+
+def test_latin_labels_get_the_same_size_and_long_label_stacks_inside_a_circle():
+    """표의 줄마다 글자 크기가 같아야 하고(g·p 유무와 무관), 원 안의 긴 라벨은 원 밖으로 나가지 않고 두 줄이 된다."""
+    font = overlay.fonts.load_font("en", 30, True)
+    assert overlay._measure(font, ["Volume"])[1:] == overlay._measure(font, ["Product name (g)"])[1:]
+
+    img = Image.new("RGB", (860, 300), "white")
+    d = ImageDraw.Draw(img)
+    d.ellipse((45, 45, 255, 255), fill=(224, 237, 226))
+    ko = overlay.fonts.load_font("ko", 26, True)
+    l, t, r, b = d.textbbox((0, 0), "판테놀", font=ko)
+    x, y = 150 - (r - l) / 2 - l, 150 - (b - t) / 2 - t
+    d.text((x, y), "판테놀", font=ko, fill=(40, 60, 45))
+    item = MediaItem(id="I1", label="t", jpeg=_encode(img), width=860, height=300)
+    box = TextBox(image_id="I1", text_ko="판테놀", x0=round((x + l) / 0.86), y0=round((y + t) / 0.3),
+                  x1=round((x + r) / 0.86), y1=round((y + b) / 0.3))
+    guide = ImageGuide(image_id="I1", action="문구만 교체", recommended_order=1, edit_instructions=[], keep_unchanged=[],
+                       reason="", fact_ids=[],
+                       text_replacements=[TextReplacement(original_ko="판테놀", localized="Panthenol (Pro-Vitamin B5)", back_translation_ko="")])
+    result = overlay.replace_texts(item, guide, [box], "en")
+    assert result.replacements[0].status == "교체" and "넓게" not in result.replacements[0].note
+    arr = np.asarray(Image.open(io.BytesIO(result.jpeg)).convert("RGB")).astype(int)
+    outside = np.concatenate([arr[:, :40], arr[:, 262:]], axis=1)
+    assert (outside.sum(axis=2) > 700).all()                      # 원 밖(흰 바탕)에는 글자가 없다
+    dark = (arr.sum(axis=2) < 400)
+    rows = np.where(dark.any(axis=1))[0]
+    assert rows.max() - rows.min() > 40                           # 두 줄로 들어갔다

@@ -203,3 +203,47 @@ def test_polish_can_be_turned_off(monkeypatch):
     monkeypatch.setenv("POLISH_PASS", "0")
     result, _ = refine.generate_with_review(product, extraction, strategy.strategies, "live")
     assert "polish" not in seen and result.polish.skipped
+
+
+# ── 빠진 이미지 지시서 채우기 ─────────────────────────────────
+GUIDES_MARK = "지시서가 빠진 이미지"      # guides.md 에만 있는 문구
+
+
+def test_missing_image_guides_are_filled_by_one_extra_call(monkeypatch):
+    monkeypatch.setenv("POLISH_PASS", "0")
+    monkeypatch.setenv("REFINE_ROUNDS", "0")
+    product, extraction, strategy, page = demo()
+    dropped = [g for g in page.image_guides if g.image_id in ("I2", "I3")]
+    partial = page.model_copy(update={"image_guides": [g for g in page.image_guides if g not in dropped]})
+    assert pipeline.missing_guide_ids(partial, extraction) == ["I2", "I3"]
+    assert pipeline.missing_guide_ids(page, extraction) == []
+    calls = []
+
+    def fake_call(system, content, model):
+        calls.append(model)
+        if model is Revision:
+            assert GUIDES_MARK in content and "{{" not in content
+            wanted = content.split("## 이미 만든 이미지 지시서")[0]
+            assert "image_id: I2" in wanted and "image_id: I3" in wanted and "image_id: I1" not in wanted
+            stray = dropped[0].model_copy(update={"image_id": "I1"})          # 요청하지 않은 ID 는 버린다
+            flag = RiskFlag(item_id="I2", expression="e", risk="r", suggestion="s", severity="낮음")
+            return Revision(items=[], image_guides=dropped + [stray], remaining_flags=[flag], notes=[]), {"cost_usd": 0.05}
+        return partial, {"cost_usd": 0.1}
+
+    monkeypatch.setattr(pipeline.llm, "call_structured", fake_call)
+    result, usages = refine.generate_with_review(product, extraction, strategy.strategies, "live")
+    assert calls.count(Revision) == 1 and len(usages) == 2
+    assert result.added_guides == ["I2", "I3"]
+    assert sorted(g.image_id for g in result.page.image_guides) == sorted(g.image_id for g in page.image_guides)
+    assert any(f.item_id == "I2" for f in result.page.risk_flags)
+
+
+def test_image_without_guide_is_left_to_human_and_not_sent_to_self_review():
+    product, extraction, _, page = demo()
+    partial = page.model_copy(update={"image_guides": [g for g in page.image_guides if g.image_id != "I3"]})
+    flags = [f for f in full_review(partial, extraction, RULES, product) if "I3 지시서 없음" in f.expression]
+    assert len(flags) == 1 and flags[0].item_id == page.items[0].id and flags[0].severity == "높음"
+    assert not refine.fixable(flags[0])
+    items, _ = refine.auto_decisions(partial, full_review(partial, extraction, RULES, product))
+    assert page.items[0].id not in items
+    assert not [f for f in full_review(page, extraction, RULES, product) if "지시서 없음" in f.expression]

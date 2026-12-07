@@ -209,13 +209,24 @@ def _split(text: str, k: int) -> list[str]:
     return [l for l in lines if l] or [text]
 
 
+LATIN_REF = "Hg"       # 라틴 문자 줄 높이 기준(대문자 높이 + 아래로 내려가는 획)
+CJK = re.compile(r"[぀-ヿ㐀-鿿가-힣＀-￯]")
+
+
+def _ref(text: str) -> str:
+    """줄 높이를 재는 기준 글자. 문구마다 실제 글자로 재면 'Volume' 과 'Product name' 처럼
+    아래로 내려가는 획(g, p, 괄호)이 있고 없음에 따라 글자 크기가 달라져 표의 줄마다 크기가 어긋난다."""
+    cjk = CJK.search(text)                 # 한글·가나·한자는 글자 높이가 거의 같아 문구 안의 첫 글자를 기준으로 쓴다
+    return cjk.group(0) if cjk else LATIN_REF
+
+
 def _measure(font, lines: list[str]) -> tuple[int, int, int]:
-    """(가장 긴 줄 폭, 한 줄 높이, 위쪽 여백). 높이는 글꼴 자체 높이라 줄마다 같다."""
-    widths, top, bottom = [], 0, 0
+    """(가장 긴 줄 폭, 한 줄 높이, 위쪽 여백). 높이·위쪽 여백은 기준 글자로 재므로 같은 글꼴 크기면 문구가 달라도 같다."""
+    widths = []
     for line in lines:
-        l, t, r, b = font.getbbox(line or " ")
+        l, _, r, _ = font.getbbox(line or " ")
         widths.append(r - l)
-        top, bottom = t, b
+    _, top, _, bottom = font.getbbox(_ref("".join(lines)))
     return max(widths), bottom - top, top
 
 
@@ -234,7 +245,7 @@ def _fit(language: str, text: str, line_h: int, max_lines: int, avail_w: int, bo
     size = max(6, line_h)
     font = fonts.load_font(language, size, bold)
     _, h, _ = _measure(font, [text])
-    size = max(6, round(size * line_h / max(1, h)))        # 실제 글자 높이가 원래 줄 높이와 같도록 보정
+    size = max(6, round(size * line_h / max(1, h)))        # 기준 글자 높이가 원래 줄 높이와 같도록 보정
     best = None
     scales = [round(1.0 - 0.08 * i, 2) for i in range(0, 20) if 1.0 - 0.08 * i >= MIN_SCALE - 1e-9]
     gentle = [s for s in scales if s >= GENTLE_SCALE]
@@ -251,15 +262,51 @@ def _fit(language: str, text: str, line_h: int, max_lines: int, avail_w: int, bo
     return best
 
 
+def _fit_stacked(arr: np.ndarray, region: Region, text: str, language: str, line_h: int, centered: bool):
+    """한 줄로는 넘치는 문구를, 원래 글자의 세로 중심에 맞춰 한 줄 더 늘려 넣어 본다(원 안의 라벨처럼 위아래에 여백이 있는 자리).
+
+    늘어난 줄이 차지할 띠 전체가 배경색인 폭 안에 들어가야 한다. (font, lines, w, h, top, scale, avail) 또는 None.
+    arr 는 원래 글자를 지운 뒤의 픽셀이어야 한다.
+    """
+    t = region.tight
+    n_lines = t.lines + 1
+    if len(_split(text, n_lines)) < n_lines:
+        return None
+    language = font_language(language, text)
+    base = fonts.load_font(language, max(6, line_h), region.bold)
+    size = max(6, round(max(6, line_h) * line_h / max(1, _measure(base, [text])[1])))
+    cx, cy = (t.x0 + t.x1) // 2, (t.y0 + t.y1) / 2
+    scale = 1.0
+    while scale >= MIN_SCALE - 1e-9:
+        font = fonts.load_font(language, round(size * scale), region.bold)
+        lines = _split(text, n_lines)
+        w, h, top = _measure(font, lines)
+        total_h = h * len(lines) + int(h * 0.15) * (len(lines) - 1)
+        y0, y1 = int(cy - total_h / 2) - 2, int(cy + total_h / 2) + 2
+        if y0 >= 0 and y1 <= arr.shape[0] and _rows_free(arr, region.bg, y0, y1, cx, cx + 1):
+            left, right = _free_span(arr, region.bg, y0, y1, cx, cx)
+            avail = int(min(cx - left, right - cx) * 2) if centered else right - t.x0
+            if w <= avail:
+                return font, lines, w, h, top, round(scale, 2), avail
+        scale -= 0.08
+    return None
+
+
 def _draw(img: Image.Image, arr: np.ndarray, region: Region, text: str, language: str) -> tuple[bool, str]:
     """지운 자리에 현지어 글자를 그린다. (성공 여부, 비고)"""
     draw = ImageDraw.Draw(img)
     t = region.tight
     line_h = max(6, round(t.h / t.lines))
     left, right = _free_span(arr, region.bg, t.y0, t.y1, t.x0, t.x1)
-    centered = abs((t.x0 + t.x1) / 2 - img.width / 2) < img.width * 0.02   # 손으로 가운데 맞춘 글자는 오차가 몇 px 이내다
+    cx = (t.x0 + t.x1) / 2
+    centered = abs(cx - img.width / 2) < img.width * 0.02   # 손으로 가운데 맞춘 글자는 오차가 몇 px 이내다
+    # 원·카드·띠 같은 도형 안에서 가운데 맞춘 글자: 좌우 빈 배경이 도형 경계에서 끊기고 양쪽 여유가 같다
+    margin = max(4, int(img.width * 0.02))
+    in_shape = left > margin and right < img.width - margin
+    if not centered and in_shape and abs(cx - (left + right) / 2) <= max(3, (right - left) * 0.04):
+        centered = True
     if centered:                                            # 가운데 정렬은 양쪽 여유 중 작은 쪽을 기준으로 대칭 확보
-        room = min((t.x0 + t.x1) / 2 - left, right - (t.x0 + t.x1) / 2)
+        room = min(cx - left, right - cx)
         avail = int(room * 2)
     else:
         avail = right - t.x0
@@ -271,6 +318,14 @@ def _draw(img: Image.Image, arr: np.ndarray, region: Region, text: str, language
     gap = int(h * 0.15)
     total_h = h * len(lines) + gap * (len(lines) - 1)
     y = (t.y0 + t.y1) / 2 - total_h / 2 if len(lines) <= t.lines else t.y0
+    if w > avail or (scale < GENTLE_SCALE and len(lines) <= t.lines):
+        # 넘치거나 많이 줄여야 하면, 원래 자리를 세로 중심으로 한 줄 더 써 본다(글자가 더 크게 들어갈 때만 채택)
+        stacked = _fit_stacked(arr, region, text, language, line_h, centered)
+        if stacked and (w > avail or stacked[5] > scale):
+            font, lines, w, h, top, scale, avail = stacked
+            gap = int(h * 0.15)
+            total_h = h * len(lines) + gap * (len(lines) - 1)
+            y = (t.y0 + t.y1) / 2 - total_h / 2
     note = ""
     if w > avail:
         note = "글자가 길어 원래 자리보다 넓게 들어갔습니다. 확인하세요"

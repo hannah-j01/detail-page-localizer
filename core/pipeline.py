@@ -177,6 +177,35 @@ def generate(
     return llm.call_structured(_system(), prompt, GeneratedPage)
 
 
+# ── 단계 ③-0 빠진 이미지 지시서 채우기 ───────────────────────
+def missing_guide_ids(page: GeneratedPage, extraction: Extraction) -> list[str]:
+    """이미지 분석에는 있는데 지시서가 없는 기존 이미지 ID(생성 때 AI 가 일부 이미지를 건너뛰는 경우가 있다)."""
+    have = {g.image_id for g in page.image_guides}
+    return [i.image_id for i in extraction.images if i.image_id not in have]
+
+
+def complete_guides(
+    product: ProductInput, extraction: Extraction, page: GeneratedPage, missing: list[str],
+) -> tuple[Revision, dict | None]:
+    """지시서가 빠진 이미지의 지시서만 만들게 한다(이미지는 보내지 않고 ①의 분석 결과만 넘긴다)."""
+    ctx = context_for(product.country, product.marketplace, product.category)
+    rules = [r for r in ctx["risk_rules"] if r["target"] == "localized"]
+    prompt = _render(
+        "guides",
+        language_name=ctx["country"]["language_name"],
+        images=_dump([i.model_dump() for i in extraction.images if i.image_id in missing]),
+        image_guides=_dump([g.model_dump() for g in page.image_guides]) if page.image_guides else "(없음)",
+        items=_dump([{"id": i.id, "section": i.section, "localized": i.localized} for i in page.items]),
+        marketplace_name=ctx["marketplace"]["name"],
+        structure=_structure_text(ctx["marketplace"]),
+        glossary=_glossary_text(product, extraction, ctx["country"]["language"]),
+        context=_context_text(product),
+        risk_rules=_dump(rules),
+        facts=_dump([f.model_dump() for f in extraction.facts]),
+    )
+    return llm.call_structured(_system(), prompt, Revision)
+
+
 # ── 단계 ③-1 현지어 다듬기: 현지 카피라이터 시각으로 전체 문구를 손질 ──
 def polish(product: ProductInput, extraction: Extraction, page: GeneratedPage) -> tuple[Revision, dict | None]:
     """번역투·경어·쇼핑몰 관행을 고친다. 사실·숫자는 바꾸지 않게 하고, 결과는 다시 코드 검수를 거친다(core/refine.py)."""

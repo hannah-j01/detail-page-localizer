@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from core import pipeline
 from core.config_loader import risk_rules_for
 from core.preflight import INPUT_TAG
-from core.review import ORIGINAL_ITEM_ID, UNVERIFIED_TAG, full_review
+from core.review import NO_GUIDE_TAG, ORIGINAL_ITEM_ID, UNVERIFIED_TAG, full_review
 from core.schemas import Extraction, GeneratedPage, ProductInput, ReviewFlag, Revision, Strategy
 
 DEFAULT_ROUNDS = 2
@@ -54,7 +54,10 @@ def fixable(flag: ReviewFlag) -> bool:
     미확인 규칙(글자 수 한도·뼈대·업로드 규격)은 사람이 공식 규칙을 확인해야 하고, [입력 필요](빈칸·필수 표기 누락)는
     AI 가 지어낼 수 없는 정보라서 보내지 않는다.
     """
-    return not (flag.source == "형식" and (flag.risk.startswith(UNVERIFIED_TAG) or INPUT_TAG in flag.risk))
+    if flag.source != "형식":
+        return True
+    # 지시서가 없는 이미지는 고쳐 쓸 대상이 없다(생성 직후 따로 채우고, 그래도 없으면 사람이 본다)
+    return not (flag.risk.startswith(UNVERIFIED_TAG) or INPUT_TAG in flag.risk or NO_GUIDE_TAG in flag.risk)
 
 
 def auto_decisions(page: GeneratedPage, flags: list[ReviewFlag]) -> tuple[set[str], set[str]]:
@@ -92,6 +95,20 @@ class RefineResult:
     rounds: list[RefineRound] = field(default_factory=list)
     skipped: str = ""             # 자기검수를 건너뛴 이유. 비어 있으면 실행함
     polish: PolishLog = field(default_factory=PolishLog)
+    added_guides: list[str] = field(default_factory=list)   # 생성 때 빠져서 따로 채운 이미지 지시서 ID
+
+
+def add_guides(page: GeneratedPage, revision: Revision, missing: list[str]) -> tuple[GeneratedPage, list[str]]:
+    """빠졌던 이미지의 지시서만 덧붙인다. 요청하지 않은 ID 와 같은 ID 의 중복은 버린다. (페이지, 덧붙인 ID)"""
+    new = {}
+    for g in revision.image_guides:
+        if g.image_id in missing and g.image_id not in new:
+            new[g.image_id] = g
+    flags = [f for f in revision.remaining_flags if f.item_id in new and f not in page.risk_flags]
+    return page.model_copy(update={
+        "image_guides": page.image_guides + list(new.values()),
+        "risk_flags": page.risk_flags + flags,
+    }), list(new)
 
 
 def merge(page: GeneratedPage, revision: Revision, keep_flags: bool = False) -> GeneratedPage:
@@ -141,6 +158,13 @@ def generate_with_review(
         result.skipped = "데모 모드에서는 저장된 결과를 그대로 보여 주므로 자기검수를 건너뜁니다."
         result.polish.skipped = "데모 모드에서는 건너뜁니다."
         return result, usages
+
+    missing = pipeline.missing_guide_ids(result.page, extraction)
+    if missing:
+        revision, usage = pipeline.complete_guides(product, extraction, result.page, missing)
+        if usage:
+            usages.append(usage)
+        result.page, result.added_guides = add_guides(result.page, revision, missing)
 
     if polish_enabled():
         revision, usage = pipeline.polish(product, extraction, result.page)

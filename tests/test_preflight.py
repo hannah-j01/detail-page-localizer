@@ -101,3 +101,16 @@ def test_prefill_sends_images_and_demo_returns_sample(monkeypatch):
     assert "페이지 텍스트 예시" in content[-1]["text"] and "{{" not in content[-1]["text"]
     sample, usage = pipeline.prefill([], "", "skincare", "demo")
     assert usage is None and sample.name == pipeline.load_demo_input().name and sample.notes
+
+
+def test_placeholders_with_explanations_and_other_brackets_are_flagged():
+    page = page_of(
+        "en",
+        ("제품 사양", "Volume: 200 ml\nIngredients: [To be added — full INCI list from manufacturer]"),
+        ("제품 사양", "全成分：【要確認・掲載前に記入】\n製造販売元：［未記入］"),
+        ("상품명", "【送料無料】GYEOLDAM Toner [200 ml]"),              # 일본 상품명의 흔한 괄호는 빈칸이 아니다
+        ("상세 설명", "Add the toner to a cotton pad. Insert nothing else."),
+    )
+    flagged = [(f.item_id, f.expression) for f in placeholder_checks(page)]
+    assert [i for i, _ in flagged] == ["S1", "S2", "S2"]
+    assert all(INPUT_TAG in f.risk for f in placeholder_checks(page))

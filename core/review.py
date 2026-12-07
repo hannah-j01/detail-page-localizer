@@ -219,6 +219,25 @@ def structure_review(page: GeneratedPage, marketplace: dict) -> list[ReviewFlag]
     return flags
 
 
+NO_GUIDE_TAG = "[지시서 없음]"
+
+
+def guide_coverage_review(page: GeneratedPage, extraction: Extraction) -> list[ReviewFlag]:
+    """올린 이미지 가운데 수정 지시서가 없는 것. 지시서가 없으면 한국어 이미지가 그대로 나가므로 사람이 보게 한다.
+
+    지시서 카드가 없는 이미지라서 표시는 첫 문구 항목(상품명)에 붙인다.
+    """
+    if not page.items:
+        return []
+    have = {g.image_id for g in page.image_guides}
+    return [ReviewFlag(
+        source="형식", item_id=page.items[0].id, expression=f"이미지 {image.image_id} 지시서 없음",
+        risk=f"{NO_GUIDE_TAG} AI 가 이 이미지의 수정 지시서를 만들지 않았다. 이대로 내보내면 한국어 이미지가 그대로 들어간다.",
+        suggestion="③에서 다시 생성하거나, 이 이미지를 현지어로 직접 바꿔 올린다(뺄 이미지면 내보내기에서 제외)",
+        severity="높음",
+    ) for image in extraction.images if image.image_id not in have]
+
+
 def full_review(
     page: GeneratedPage,
     extraction: Extraction,
@@ -236,5 +255,6 @@ def full_review(
         + number_review(page, extraction, product, final_texts)
         + format_review(page, marketplace, final_texts)
         + structure_review(page, marketplace)
+        + guide_coverage_review(page, extraction)
         + preflight_review(page, marketplace, load_all()["categories"].get(product.category, {}), product.country, final_texts)
     )

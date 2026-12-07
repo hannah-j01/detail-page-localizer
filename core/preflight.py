@@ -17,7 +17,13 @@ from core.schemas import GeneratedPage, ReviewFlag
 
 UNVERIFIED_TAG = "[미확인 규칙]"
 INPUT_TAG = "[입력 필요]"
-PLACEHOLDER = re.compile(r"[［\[]\s*(要追記|要確認|未記入|要記入|확인 필요|입력 필요|추가 필요|TBD|TODO|待补充|待填写)\s*[］\]]|\bTBD\b")
+# 괄호([ ] ［ ］ 【 】 〔 〕) 안에 '채워야 함'을 뜻하는 말이 있으면 빈칸으로 본다. 앞뒤에 설명이 붙어도 잡는다
+# (예: [To be added — full INCI list], 【要確認・掲載前に記入】).
+_OPEN, _CLOSE, _INSIDE = r"[［\[【〔]", r"[］\]】〕]", r"[^［\[【〔］\]】〕\n]{0,80}"
+_WORDS = (r"要追記|要確認|未記入|要記入|掲載前に記入|確認中|확인 필요|입력 필요|추가 필요|기입 필요|待补充|待填写|待确认|"
+          r"TBD|TBA|TODO|to be (?:added|confirmed|determined|provided|filled|updated|supplied)|"
+          r"insert\b|placeholder|add .{0,40}here")
+PLACEHOLDER = re.compile(rf"{_OPEN}{_INSIDE}(?:{_WORDS}){_INSIDE}{_CLOSE}|\bTB[DA]\b", re.IGNORECASE)
 HTML_TAG = re.compile(r"</?[a-zA-Z][a-zA-Z0-9]*(\s[^<>]*)?>")
 WORD = re.compile(r"[A-Za-z]{2,}")
 ALL_CAPS_MIN_WORDS = 3           # 대문자 단어가 이만큼 이상이고 알파벳 단어의 과반이면 '전부 대문자'로 본다

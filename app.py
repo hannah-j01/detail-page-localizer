@@ -770,6 +770,8 @@ def refine_log_section() -> None:
     log = ss.get("refine_log")
     if log is None:
         return
+    if getattr(log, "added_guides", None):
+        st.caption(f"이미지 지시서 보충: 처음 생성에서 빠진 이미지({', '.join(log.added_guides)})의 지시서를 AI 가 한 번 더 호출해 채웠습니다.")
     polish = log.polish
     if polish.skipped:
         st.caption(f"현지어 다듬기: {polish.skipped}")
