@@ -9,18 +9,19 @@ buyer_context:
 # 등록 형식 규칙. verified: false 인 항목은 화면에 '미확인'으로 표시하고 확정 규칙처럼 쓰지 않는다.
 format_rules:
   - rule: 상품명 글자 수 제한
-    value: 전각 100자 이내라는 외부 리뷰 정리값(2026-12-07). Qoo10 공식 문서(QSM 상품 등록 가이드)는 직접 확인하지 못함
-    verified: false
-    source: 외부 리뷰 정리값(원문 미확인). QSM 상품 등록 화면·Qoo10大学 에서 확인 필요
-    # 코드가 읽는 한도. verified 가 false 인 동안은 경고만 하고 자동으로 줄이지 않는다.
-    limit: {section: 상품명, max_chars: 100, unit: fullwidth, counts_spaces: true}
+    value: 100자 이내. 100자를 넘거나 특수문자를 넣으면 등록·변경 때 자동으로 지워진다(2021-07-01 적용). 목록에는 앞 약 30자만 보이므로 중요한 단어를 앞에 둔다. 판촉 문구는 상품명이 아니라 광고문 칸에 쓴다
+    verified: true
+    source: Qoo10 공식 QSM 商品名ガイド(qsm.qoo10.jp/GMKT.INC.Gsm.Web/Guide/qsm_campaign.html?menu=1&lang=jp) 2026-12-07 직접 확인. 단위는 「文字」로만 적혀 있어 전각·반각 구분 없이 글자 수로 센다
+    limit: {section: 상품명, max_chars: 100, unit: chars, counts_spaces: true}
   - rule: 검색 키워드 입력 칸 개수
     value: 확인 필요
     verified: false
     source: Qoo10 셀러 가이드에서 직접 확인 필요
 reviewed_at: 2026-12-07
 references:
-  - Qoo10 Japan 셀러 가이드(미확인)
+  - Qoo10 QSM 商品名ガイド·画像ガイド https://qsm.qoo10.jp/GMKT.INC.Gsm.Web/Guide/qsm_campaign.html?menu=1&lang=jp (2026-12-07 확인)
+  - Qoo10 QSM 個別登録ガイド https://qsm.qoo10.jp/GMKT.INC.Gsm.Web/Guide/qsm_registration_guide.html?lang=jp&menu=1 (2021-07-27 기준 문서)
+  - request/marketplace-detail-page-spec-2026-12.md (사용자 제공 기준표, 2026-12-07)
 # 출력 뼈대: 세로 상세 이미지 중심 구성(기본 뼈대와 같음). 규격은 셀러 가이드 확인 전까지 미확인.
 page_structure:
   verified: false
@@ -40,11 +41,11 @@ page_structure:
     verified: false
     source: Qoo10 Japan 셀러 가이드(미확인)
     layout: 모바일에서 세로로 스크롤하는 긴 상세 이미지가 일반적(가설). 조각(I1 …)을 순서대로 이어 붙인 구성을 유지한다
-    main: 대표 이미지 800×800px, 상세 이미지 폭 800px 라는 외부 리뷰 정리값(2026-12-07, 원문 미확인). 배경 규정은 확인 필요
+    main: 대표 이미지는 1:1 정사각형, 흰 배경(#FFFFFF), 테두리 없음, 로고·글자 없음, 상품 1개(모델 1명)가 검색 가산점 기준 — Qoo10 공식 QSM 画像ガイド(qsm_campaign.html?menu=2) 2026-12-07 직접 확인. 지키지 않아도 등록은 된다. 800×800px 권장·최소 400×400px, 상세 폭 800px·이미지 최대 820px·장당 1MB 는 기준표(request/marketplace-detail-page-spec-2026-12.md)가 공식 PDF 를 인용한 값이며 PDF 원문은 직접 읽지 못함
 # 디자인 상세페이지 자동 조립(core/design.py)의 쇼핑몰별 문법. 근거는 위 images 와 같다(미확인).
 design:
   verified: false
-  source: 외부 리뷰 정리값(2026-12-07, 원문 미확인). 자유 HTML 영역에 세로 통이미지를 올리는 구성
+  source: 기준표(request/marketplace-detail-page-spec-2026-12.md)가 인용한 QSM 공식 PDF(2022-06) 값. PDF 원문은 직접 읽지 못해 미확인으로 둔다
   format: long          # long: 세로 통이미지 한 장 / square: 1:1 카드 여러 장
   width: 800
   sections: [hero, points, story, howto, spec, faq, closing]
