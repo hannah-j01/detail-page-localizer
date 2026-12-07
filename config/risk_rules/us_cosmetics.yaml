@@ -3,9 +3,11 @@ name: 미국 화장품 표현 주의 목록
 applies_to: {country: us, category: skincare}
 # 미국 FDA의 화장품/의약품 구분 원칙을 참고한 초안. 법률 검토를 거치지 않았다.
 verified: false
-reviewed_at: 2026-10-29
+reviewed_at: 2026-12-07
 references:
-  - FDA 'Is It a Cosmetic, a Drug, or Both?' 안내(원문 확인 필요)
+  - FDA 'Is It a Cosmetic, a Drug, or Both?' https://www.fda.gov/cosmetics/cosmetics-laws-regulations/it-cosmetic-drug-or-both-or-it-soap (원문 확인 필요)
+  - FTC Endorsement Guides 16 CFR 255 https://www.ecfr.gov/current/title-16/chapter-I/subchapter-B/part-255
+  - request/marketplace-detail-page-spec-2026-12.md 4.2 (사용자 제공 기준표, 2026-12-07)
 rules:
   - pattern: '\b(cures?|treats?|treatment|heals?|heal)\b'
     reason: 치료 표현은 화장품이 아닌 의약품 주장으로 볼 수 있다.
@@ -22,4 +24,29 @@ rules:
   - pattern: '#\s?1|number one|best[- ]selling|\bbest\b|guarantee'
     reason: 순위·보장 표현은 근거가 필요하다.
     suggestion: '근거가 없으면 삭제하거나 구체적인 사실로 바꾼다'
+    severity: 중간
+  # ── 아래는 2026-12-07 기준표(request/marketplace-detail-page-spec-2026-12.md 4.2)의 '위험 표현 → 안전 표현' 표를 옮긴 것 ──
+  - pattern: '\b(removes?|erases?|eliminates?|gets? rid of|reverses?)\b[^.\n]{0,30}\b(wrinkles?|fine lines|age spots|dark spots|scars?)\b'
+    reason: 주름·잡티를 없앤다는 표현은 의약품(drug) 주장이다(FDA).
+    suggestion: '"visibly reduces the appearance of fine lines and wrinkles" 처럼 외관(appearance / look of) 표현으로 바꾼다. 숫자·기간이 붙으면 시험 근거가 필요하다'
+    severity: 높음
+  - pattern: '\b(increases?|boosts?|stimulates?|rebuilds?|promotes?)\b[^.\n]{0,20}\bcollagen\b|\bcollagen (production|synthesis)\b|\bregenerat\w+|\bcell (renewal|turnover|repair)\b'
+    reason: 신체 구조·기능에 영향을 준다는 표현은 의약품 주장이다(FDA).
+    suggestion: '"supports the look of firmer-looking skin", "skin looks smoother" 로 바꾼다(근거 필요)'
+    severity: 높음
+  - pattern: '\bregrows?\b|\bhair (re)?growth\b|\bhair loss\b|\bcellulite\b'
+    reason: 발모·탈모 방지·셀룰라이트 감소는 의약품 주장이다. 화장품에서는 대체 표현이 거의 없다.
+    suggestion: '삭제한다. 꼭 필요하면 "improves the appearance of skin texture" 수준으로만 쓴다(근거 필요)'
+    severity: 높음
+  - pattern: '\bSPF\s?\d+|\bsunscreen\b|\bsun protection\b|\banti-?bacterial\b|\banti-?fungal\b|\banti-?inflammatory\b'
+    reason: 자외선 차단(SPF)·항균·항염은 미국에서 OTC 의약품 규정이 적용된다.
+    suggestion: 'OTC 의약품 등록(모노그래프 준수)이 확인되지 않으면 삭제한다'
+    severity: 높음
+  - pattern: '\b(in|within|after)\s+(just\s+)?\d+\s+(days?|weeks?|hours?|minutes?|uses?)\b|\bby\s+\d+\s?%'
+    reason: 기간·수치 효과 주장은 FTC 기준으로 충분한 시험 근거(substantiation)가 있어야 한다.
+    suggestion: '실제 시험 결과와 정확히 일치할 때만 쓰고, 근거가 없으면 삭제한다'
+    severity: 높음
+  - pattern: '\bresults (are )?not typical\b|\bresults may vary\b'
+    reason: FTC 는 이 문구만으로는 후기의 오해를 막지 못한다고 본다(16 CFR 255.2).
+    suggestion: '후기에 효과 수치가 있으면 일반적으로 기대할 수 있는 결과를 함께 밝히거나 후기를 사용감 중심으로 바꾼다'
     severity: 중간
