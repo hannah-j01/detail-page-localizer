@@ -10,7 +10,7 @@ import time
 import streamlit as st
 from dotenv import load_dotenv
 
-from core import cards, fonts, llm, media, overlay, pipeline, preflight, refine, url_import
+from core import cards, design, fonts, llm, media, overlay, pipeline, preflight, refine, url_import
 from core.config_loader import load_all, marketplaces_for, page_structure, risk_rules_for
 from core.edits import COL_BACK, COL_LOCALIZED, COL_ORIGINAL, apply_guide_edits, is_edited, table_rows, with_guides
 from core.export import INCLUDED, compute_metrics, final_texts, to_json, to_markdown, to_zip
@@ -22,6 +22,7 @@ load_dotenv()
 st.set_page_config(page_title="상세페이지 현지화 도우미", page_icon="🌏", layout="wide")
 
 CFG = load_all()
+DEMO_PRODUCT_PHOTO = pipeline.DEMO_DIR / "product.jpg"      # 데모 모드의 디자인 상세페이지에 넣는 예시 제품 그림
 STEPS = ["① 상품 정보 입력", "② 추출 결과 확인", "③ 마케팅 전략 선택", "④ 생성 결과 검수", "⑤ 내보내기"]
 STAGES = ["extraction", "strategy", "page"]           # 단계별 결과가 저장되는 session_state 키
 INPUT_KEYS = ["product", "media", "url_page", "url_images", "url_skipped", "up_images", "up_pdf", "url_input", "one_click", "prefill"]
@@ -896,6 +897,49 @@ def step_review() -> None:
 
 
 # ── ⑤ 내보내기 ──────────────────────────────────────────────
+def design_section(page, decisions: dict):
+    """수락한 문구를 디자인된 상세페이지 이미지로 조립한다(비용 0원). 만든 design.Design 또는 None."""
+    st.subheader("디자인 상세페이지 (자동 조립)")
+    st.caption("수락·직접 수정한 문구를 첫 화면 → 소구점 → 제품 소개 → 사용법 → 사양 → FAQ → 마무리 순서의 디자인 이미지로 자동 조립합니다. "
+               "제품 사진을 올리면 첫 화면과 소개 사이에 들어가고, 강조색은 첫 사진에서 뽑습니다. 검색 키워드처럼 구매자에게 보이지 않는 칸은 넣지 않습니다.")
+    c1, c2, c3 = st.columns([3, 1, 1])
+    uploads = c1.file_uploader("제품 사진 (선택, 여러 장 가능 · 한국어 글자가 없는 사진)", type=["jpg", "jpeg", "png", "webp"],
+                               accept_multiple_files=True, key="design_photos")
+    width = c2.selectbox("이미지 폭(px)", design.WIDTHS, index=design.WIDTHS.index(design.BASE_WIDTH), key="design_width",
+                         help="쇼핑몰 상세 영역의 폭에 맞춥니다. 정확한 규격은 쇼핑몰 안내에서 확인하세요.")
+    custom = c3.toggle("강조색 직접 고르기", key="design_custom_color")
+    accent = None
+    if custom:
+        hex_color = c3.color_picker("강조색", "#2E7D46", key="design_color").lstrip("#")
+        accent = tuple(int(hex_color[i:i + 2], 16) for i in (0, 2, 4))
+    photos = []
+    for up in uploads or []:
+        try:
+            photos.append(media.to_jpeg(up.getvalue()))
+        except media.MediaError as e:
+            st.error(f"{up.name}: {e}")
+    if not photos and ss.get("active_mode") == "demo" and DEMO_PRODUCT_PHOTO.exists():
+        photos = [DEMO_PRODUCT_PHOTO.read_bytes()]
+        st.caption("데모 모드: 제품 사진을 올리지 않아 예시 제품 그림을 넣었습니다.")
+    items = [(i.section, decisions[i.id]["text"]) for i in page.items if decisions[i.id]["status"] in INCLUDED]
+    try:
+        result = design.render(items, page.language, width, photos, accent)
+    except fonts.FontError as e:
+        st.error(str(e))
+        return None
+    if result is None:
+        st.info("디자인으로 조립할 문구가 없습니다. ④에서 문구를 수락하세요.")
+        return None
+    if result.omitted:
+        st.warning("빈칸 표시가 남은 줄은 디자인에서 뺐습니다. ④에서 내용을 채우면 다시 들어갑니다: " + " / ".join(result.omitted))
+    st.caption(f"폭 {result.width}px · 세로 {result.height:,}px · 섹션 {len(result.parts)}개")
+    with st.expander("디자인 상세페이지 보기", expanded=True):
+        box = st.container(height=PANEL_HEIGHT)
+        for _, data in result.parts:
+            box.image(data, width=min(result.width, 560))
+    return result
+
+
 def step_export() -> None:
     page, product, ex, sr = ss.page, ss.product, ss.extraction, ss.strategy
     st.header(STEPS[4])
@@ -926,8 +970,25 @@ def step_export() -> None:
     html_doc = render_preview(product, page, decisions, guide_decisions, images,
                               include_unreviewed=False, full_document=True, image_order=order, replaced=replaced, generated=generated)
     image_files = final_images(page, guide_decisions, images, image_order=order)
+    designed = design_section(page, decisions)
+    design_files = {}
+    if designed:
+        design_files = {f"design/{name}": data for name, data in designed.parts}
+        if designed.full:
+            design_files[f"design/{stem}_{page.language}_{designed.width}px.jpg"] = designed.full
+    st.subheader("내려받기")
+    if designed:
+        d1, d2 = st.columns(2)
+        if designed.full:
+            d1.download_button("디자인 상세페이지 통이미지 (JPG)", designed.full, f"{stem}_{page.language}_{designed.width}px.jpg",
+                               "image/jpeg", type="primary", help="쇼핑몰 상세 영역에 그대로 올리는 세로 통이미지 한 장")
+        else:
+            d1.info("세로가 너무 길어 통이미지 한 장으로 저장할 수 없습니다. 섹션별 이미지를 쓰세요.")
+        d2.download_button(f"디자인 섹션별 이미지 ZIP ({len(designed.parts)}장)", to_zip(dict(designed.parts)),
+                           f"{stem}_{page.language}_design.zip", "application/zip",
+                           help="섹션마다 나눈 이미지. 이미지 장수·크기 제한이 있는 쇼핑몰에 씁니다.")
     package = to_zip({"index.html": html_doc, f"{stem}_{page.language}.md": md, f"{stem}_{page.language}.json": js,
-                      **{f"images/{name}": data for name, data in image_files}})
+                      **{f"images/{name}": data for name, data in image_files}, **design_files})
     c1, c2, c3, c4 = st.columns(4)
     c1.download_button("상세페이지 HTML", html_doc, f"{stem}_{page.language}.html", "text/html", type="primary",
                        help="이미지가 들어 있는 파일 하나입니다. 브라우저에서 바로 열립니다.")

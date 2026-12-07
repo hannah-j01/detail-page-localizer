@@ -123,8 +123,24 @@ def build() -> Image.Image:
     return page
 
 
+def product_photo() -> Image.Image:
+    """데모용 제품 단독 그림(demo/product.jpg). ⑤의 '디자인 상세페이지'가 데모 모드에서 제품 사진 자리에 쓴다."""
+    img = Image.new("RGB", (900, 900), (236, 245, 238))
+    d = ImageDraw.Draw(img)
+    d.ellipse((250, 770, 650, 830), fill=(222, 235, 225))                       # 바닥 그림자
+    d.rounded_rectangle((385, 130, 515, 262), radius=16, fill=(60, 90, 70))
+    d.rounded_rectangle((320, 260, 580, 800), radius=46, fill=(250, 252, 250), outline=(140, 170, 150), width=5)
+    f = font(34, True)
+    d.text(((900 - d.textlength("GYEOLDAM", font=f)) / 2, 470), "GYEOLDAM", font=f, fill=DARK)
+    d.line((400, 528, 500, 528), fill=(140, 170, 150), width=3)
+    f = font(24)
+    d.text(((900 - d.textlength("200 ml", font=f)) / 2, 548), "200 ml", font=f, fill=(90, 110, 98))
+    return img
+
+
 if __name__ == "__main__":
     here = Path(__file__).resolve().parent
+    product_photo().save(here / "product.jpg", quality=92)
     build().save(here / "detail_page.jpg", quality=90)
     (here / "text_boxes.json").write_text(json.dumps(BOXES, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"저장: {here / 'detail_page.jpg'}, 글자 {len(BOXES)}개 위치 → {here / 'text_boxes.json'}")

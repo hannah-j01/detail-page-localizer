@@ -30,6 +30,7 @@ LINE_GAP = 1.45
 NEW_ACTION = "새로 추가"
 
 QA = re.compile(r"^\s*(?:Q|質問|问|問)\s*[.．:：]\s*(.+?)\s*(?:A|回答|答)\s*[.．:：]\s*(.+)$", re.S)
+NO_LINE_START = "、。，．,.！？!?）)」』】］:：・ー"     # 일본어·중국어 줄 첫머리에 오면 안 되는 글자(앞줄 끝에 붙인다)
 KV = re.compile(r"^(.{1,24}?)\s*[:：]\s*(.+)$")
 
 
@@ -53,7 +54,7 @@ def _wrap(font, text: str, max_w: int) -> list[str]:
         line = ""
         for unit in units:
             trial = unit if not line else line + joiner + unit
-            if font.getlength(trial) <= max_w or not line:
+            if font.getlength(trial) <= max_w or not line or (not joiner and unit in NO_LINE_START):
                 line = trial
             else:
                 lines.append(line)
