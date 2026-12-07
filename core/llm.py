@@ -63,6 +63,9 @@ def call_structured(system: str, content: str | list, output_model: type[BaseMod
     except anthropic.RateLimitError:
         raise LLMError("요청 한도를 초과했습니다. 잠시 후 다시 시도하세요.")
     except anthropic.BadRequestError as e:
+        # 잔액 부족도 400 으로 온다. 형식 오류로 보이지 않게 따로 안내한다.
+        if "credit balance" in str(e.message).lower():
+            raise LLMError("API 크레딧 잔액이 부족합니다. Anthropic 콘솔(console.anthropic.com)의 Plans & Billing 에서 충전한 뒤 다시 시도하세요.")
         raise LLMError(f"요청 형식 오류: {e.message}")
     except anthropic.APIStatusError as e:
         raise LLMError(f"Claude API 오류({e.status_code}). 잠시 후 다시 시도하세요.")
