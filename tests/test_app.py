@@ -129,3 +129,29 @@ def test_step_view_shows_one_item_and_buttons_decide_and_move(reviewed: AppTest)
     at = at.button(key="step_accept").click().run()
     assert at.session_state[f"dec_{first}"] == "수락"
     at.toggle(key="review_step").set_value(False).run()
+
+
+def test_second_marketplace_is_generated_switched_and_compared():
+    """같은 상품으로 라쿠텐용을 추가로 만들고, 쇼핑몰을 오가도 검수 결정이 쇼핑몰별로 남는다."""
+    at = AppTest.from_file(str(APP), default_timeout=180).run()
+    at = click(at, "한 번에 끝내기 (분석 → 전략 → 생성 → 검수)")
+    assert not at.exception and at.session_state["product"].marketplace == "qoo10_jp"
+    at.radio(key="dec_S1").set_value("거절").run()
+    at.multiselect(key="ws_targets").set_value(["rakuten"]).run()
+    at = click(at, "선택한 쇼핑몰용 만들기")
+    assert not at.exception
+    assert at.session_state["product"].marketplace == "rakuten" and set(at.session_state["workspaces"]) == {"qoo10_jp", "rakuten"}
+    assert any(i.section == "캐치카피" for i in at.session_state["page"].items)
+    assert at.session_state["dec_S1"] == "미검토"                       # 라쿠텐 쪽은 새로 검수한다
+    table = next(d.value for d in at.dataframe if "항목" in d.value.columns and "지표" not in d.value.columns)
+    assert list(table.columns) == ["항목", "Qoo10 Japan", "라쿠텐 (楽天市場)"]
+    rows = {r["항목"]: r for r in table.to_dict("records")}
+    assert rows["캐치카피 (개수)"]["Qoo10 Japan"] == "없음" and rows["캐치카피 (개수)"]["라쿠텐 (楽天市場)"] == "1개"
+    assert "/ 127자" in rows["상품명 글자 수"]["라쿠텐 (楽天市場)"] and "/ 100자" in rows["상품명 글자 수"]["Qoo10 Japan"]
+
+    at = at.radio(key="ws_choice").set_value("qoo10_jp").run()
+    assert not at.exception and at.session_state["product"].marketplace == "qoo10_jp"
+    assert at.session_state["dec_S1"] == "거절"                         # 처음 쇼핑몰의 결정이 돌아온다
+    assert not any(i.section == "캐치카피" for i in at.session_state["page"].items)
+    labels = [b.label for b in at.get("download_button")]
+    assert "상세페이지 HTML" in labels

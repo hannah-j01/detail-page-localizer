@@ -86,6 +86,12 @@ def load_demo(name: str, model: type):
     return model.model_validate_json((DEMO_DIR / f"{name}.json").read_text(encoding="utf-8"))
 
 
+def demo_marketplaces() -> list[str]:
+    """데모 모드에서 결과 예시가 준비된 쇼핑몰 ID(기본 예시의 쇼핑몰 포함)."""
+    extra = sorted(p.stem.removeprefix("generate_") for p in DEMO_DIR.glob("generate_*.json"))
+    return [load_demo_input().marketplace, *extra]
+
+
 def load_demo_input() -> ProductInput:
     return load_demo("sample_input", ProductInput)
 
@@ -151,8 +157,9 @@ def recommend(product: ProductInput, extraction: Extraction, mode: str) -> tuple
 def generate(
     product: ProductInput, extraction: Extraction, chosen: list[Strategy], mode: str,
 ) -> tuple[GeneratedPage, dict | None]:
-    if mode == "demo":
-        return load_demo("generate", GeneratedPage), None
+    if mode == "demo":      # 쇼핑몰별 예시(generate_<쇼핑몰>.json)가 있으면 그것을, 없으면 기본 예시를 보여 준다
+        name = f"generate_{product.marketplace}"
+        return load_demo(name if (DEMO_DIR / f"{name}.json").exists() else "generate", GeneratedPage), None
     ctx = context_for(product.country, product.marketplace, product.category)
     strategy_configs = load_all()["strategies"]
     chosen_text = _dump([

@@ -97,3 +97,37 @@ def test_new_optional_fields_default_empty():
     product = ProductInput(**pipeline.load_demo_input().model_dump())
     assert product.competitors == "" and product.sales_data == ""
     assert {"competitors", "sales_data"} <= set(product.model_dump())
+
+
+def test_reference_table_expressions_are_flagged_with_replacements():
+    """기준표(request/)의 위험 표현이 잡히고, 권장 대체 표현은 잡히지 않는다."""
+    import re
+    def hits(country, text):
+        return [r for r in risk_rules_for(country, "skincare") if r["target"] == "localized" and re.search(r["pattern"], text, re.I)]
+    for bad in ["シミが消える", "シワを消す", "10年前のお肌に", "コラーゲン生成を促進", "アトピーを改善", "毛穴が小さくなる",
+                "副作用が一切ない", "医師が推薦", "業界No.1"]:
+        assert hits("jp", bad), bad
+    for ok in ["日やけによるしみ、そばかすを防ぐ", "乾燥による小じわを目立たなくする", "肌をなめらかにする", "肌にはりを与える",
+               "ドクダミエキスを77%配合", "毛穴汚れを落とす"]:
+        assert not hits("jp", ok), ok
+    for bad in ["Removes wrinkles", "Increases collagen production", "Regrows hair", "Reduces cellulite", "SPF 50 protection",
+                "Reduces wrinkles by 20%", "Visible results in 2 weeks"]:
+        assert hits("us", bad), bad
+    for ok in ["Visibly reduces the appearance of fine lines and wrinkles", "Supports the look of firmer-looking skin",
+               "Formulated with 77% Heartleaf extract", "200 ml (6.76 fl oz) bottle"]:
+        assert not hits("us", ok), ok
+    assert any("小じわを目立たなくする" in r["suggestion"] for r in hits("jp", "シワを消す"))
+
+
+def test_compare_rows_show_structure_limits_and_design_per_marketplace():
+    from core import pipeline
+    from core.compare import compare_rows
+    from core.schemas import GeneratedPage
+    markets = load_all()["marketplaces"]
+    qoo10 = pipeline.load_demo("generate", GeneratedPage)
+    rakuten = pipeline.load_demo("generate_rakuten", GeneratedPage)
+    rows = {r["항목"]: r for r in compare_rows([(markets["qoo10_jp"], qoo10, 5), (markets["amazon_us"], rakuten, 0)])}
+    assert rows["디자인 형식"]["Qoo10 Japan"].startswith("세로 통이미지") and rows["디자인 형식"]["Amazon US"].startswith("1:1 카드")
+    assert rows["사람이 볼 항목"] == {"항목": "사람이 볼 항목", "Qoo10 Japan": "5개", "Amazon US": "0개"}
+    assert "/ 75자" in rows["상품명 글자 수"]["Amazon US"]
+    assert pipeline.demo_marketplaces() == ["qoo10_jp", "rakuten"]

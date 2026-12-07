@@ -11,6 +11,7 @@ import streamlit as st
 from dotenv import load_dotenv
 
 from core import cards, design, fonts, llm, media, overlay, pipeline, preflight, refine, url_import
+from core.compare import compare_rows
 from core.config_loader import load_all, marketplaces_for, page_structure, risk_rules_for
 from core.edits import COL_BACK, COL_LOCALIZED, COL_ORIGINAL, apply_guide_edits, is_edited, table_rows, with_guides
 from core.export import INCLUDED, compute_metrics, final_texts, to_json, to_markdown, to_zip
@@ -54,6 +55,10 @@ def reset_from(stage: str) -> None:
         ss.pop(key, None)
     for key in [k for k in ss.keys() if k.startswith(("dec_", "txt_", "gdec_", "gedit_", "ginst_", "gkeep_", "gord_", "gimg_", "gjpeg_", "guse_"))]:
         del ss[key]
+    ss.pop("kept_uploads", None)
+    if stage != "page":                 # 추출·전략이 바뀌면 다른 쇼핑몰용 결과도 무효
+        for key in ("workspaces", "ws_budget", "ws_targets", "ws_choice"):
+            ss.pop(key, None)
 
 
 def reset_all() -> None:
@@ -65,7 +70,7 @@ def reset_all() -> None:
 def run_ai(label: str, fn, *args, mode: str):
     """AI 단계를 실행한다. 실제 호출이면 횟수 제한과 비용 기록을 처리한다."""
     if mode == "live":
-        limit = int(get_secret("LIVE_CALL_LIMIT", "9"))
+        limit = call_limit()
         if ss.get("live_calls", 0) >= limit:
             st.error(f"이 세션의 AI 호출 한도({limit}회)에 도달했습니다. 비용 보호를 위한 제한입니다.")
             return None
@@ -203,7 +208,10 @@ def image_overrides(page) -> tuple[dict, dict, set, set]:
         uploaded = ss.get(f"gimg_{g.image_id}")
         if uploaded is None:                 # 직접 올린 이미지가 없으면 자동 교체 결과 → 자동 생성 카드 순으로 쓴다
             auto = ss.get("auto_images", {}).get(g.image_id)
-            if auto is not None and auto.jpeg and ss.get(f"guse_{g.image_id}", True):
+            if g.image_id in ss.get("kept_uploads", {}):     # 쇼핑몰 전환 전에 올려 둔 교체 이미지
+                images[g.image_id] = ss.kept_uploads[g.image_id]
+                replaced.add(g.image_id)
+            elif auto is not None and auto.jpeg and ss.get(f"guse_{g.image_id}", True):
                 images[g.image_id] = auto.jpeg
                 replaced.add(g.image_id)
             elif g.image_id not in images and ss.get(f"guse_{g.image_id}", True):
@@ -262,7 +270,7 @@ def sidebar() -> str:
         ss.active_mode = mode
 
     if mode == "live":
-        limit = get_secret("LIVE_CALL_LIMIT", "9")
+        limit = call_limit()
         st.sidebar.caption(
             f"모델: `{llm.current_model()}` · AI 호출 {ss.get('live_calls', 0)}/{limit}회 · "
             f"현지어 다듬기 {'켬' if refine.polish_enabled() else '끔'} · 자기검수 최대 {refine.refine_rounds()}회"
@@ -565,6 +573,163 @@ def step_strategy(mode: str) -> None:
         st.caption("데모 모드에서는 전략 선택과 관계없이 저장된 결과를 보여 줍니다.")
     if st.button("현지화 상세페이지 생성", type="primary", disabled=not chosen):
         do_generate(chosen, mode)
+
+
+# ── 여러 쇼핑몰 작업 공간 ─────────────────────────────────────
+# 한 상품(같은 추출 결과)으로 쇼핑몰마다 결과를 따로 만들고, 화면에는 한 번에 한 쇼핑몰만 올린다.
+# 전환할 때 지금 쇼핑몰의 결과와 검수 결정을 통째로 보관하고(save), 고른 쇼핑몰의 것을 꺼낸다(load).
+WORK_KEYS = ["product", "strategy", "chosen_ids", "page", "refine_log", "auto_accepted", "auto_images",
+             "locate_notes", "new_cards", "card_error", "kept_uploads", "review_idx"]
+SAVED_WIDGETS = ("dec_", "txt_", "gdec_", "gord_", "guse_")        # 값을 다시 넣을 수 있는 입력칸
+ALL_WIDGETS = ("dec_", "txt_", "gdec_", "gedit_", "ginst_", "gkeep_", "gord_", "gimg_", "gjpeg_", "guse_")
+
+
+def call_limit() -> int:
+    """이 세션의 AI 호출 한도. 쇼핑몰을 추가로 만들 때마다 한 쇼핑몰 몫만큼 늘어난다."""
+    return int(get_secret("LIVE_CALL_LIMIT", "9")) * ss.get("ws_budget", 1)
+
+
+def save_workspace() -> None:
+    """지금 화면의 쇼핑몰 결과를 보관한다. 표로 고친 이미지 지시서와 올린 교체 이미지는 결과에 합쳐 둔다
+    (표 편집기와 파일 올리기 칸은 값을 다시 넣을 수 없어서, 전환 뒤에는 '고친 상태'가 새 기준이 된다)."""
+    if "page" not in ss:
+        return
+    kept = dict(ss.get("kept_uploads", {}))
+    for g in ss.page.image_guides:
+        cached = ss.get(f"gjpeg_{g.image_id}")
+        if ss.get(f"gimg_{g.image_id}") is not None and cached:
+            kept[g.image_id] = cached[1]
+    if kept:
+        ss.kept_uploads = kept
+    ss.page = current_page(ss.page)
+    snapshot = {k: ss[k] for k in WORK_KEYS if k in ss}
+    snapshot["widgets"] = {k: ss[k] for k in list(ss.keys()) if k.startswith(SAVED_WIDGETS)}
+    ss.setdefault("workspaces", {})[ss.product.marketplace] = snapshot
+
+
+def clear_workspace() -> None:
+    for key in WORK_KEYS:
+        if key not in ("product", "strategy", "chosen_ids"):
+            ss.pop(key, None)
+    for key in [k for k in ss.keys() if k.startswith(ALL_WIDGETS)]:
+        del ss[key]
+
+
+def load_workspace(marketplace_id: str) -> None:
+    snapshot = ss.workspaces[marketplace_id]
+    clear_workspace()
+    for key, value in snapshot.items():
+        if key != "widgets":
+            ss[key] = value
+    for key, value in snapshot["widgets"].items():
+        ss[key] = value
+
+
+def switch_workspace() -> None:
+    """'지금 보는 쇼핑몰' 선택이 바뀌었을 때(입력칸이 그려지기 전에 실행된다)."""
+    target = ss.get("ws_choice")
+    if target and target != ss.product.marketplace and target in ss.get("workspaces", {}):
+        save_workspace()
+        load_workspace(target)
+
+
+def generate_for(marketplace_id: str, base: dict, mode: str) -> bool:
+    """같은 추출 결과로 다른 쇼핑몰용 결과를 만든다. 나라가 다르면 전략 추천부터 다시 한다."""
+    target = CFG["marketplaces"][marketplace_id]
+    clear_workspace()
+    product = base["product"].model_copy(update={"marketplace": marketplace_id, "country": target["country"]})
+    ss.product, ss.strategy = product, base["strategy"]
+    ss.ws_budget = ss.get("ws_budget", 1) + 1
+    if target["country"] != base["product"].country:
+        strategy = run_ai(f"{target['name']}: 그 나라 고객에 맞는 전략을 다시 추천받는 중입니다…", pipeline.recommend, product, ss.extraction, mode=mode)
+        if not strategy:
+            return False
+        ss.strategy, chosen = strategy, strategy.strategies
+    else:
+        picked = set(base.get("chosen_ids", []))
+        chosen = [s for s in base["strategy"].strategies if s.strategy_id in picked] or base["strategy"].strategies
+    ss.chosen_ids = [s.strategy_id for s in chosen]
+    result = run_ai(f"{target['name']}용 상세페이지를 만들고 다듬고 스스로 검수하는 중입니다… (3~6분 걸릴 수 있습니다)",
+                    refine.generate_with_review, product, ss.extraction, chosen, mode=mode)
+    if not result:
+        return False
+    ss.page, ss.refine_log = result.page, result
+    do_auto_images(mode)
+    return True
+
+
+def pending_count(page, widgets: dict, auto: tuple) -> int:
+    """사람이 아직 수락·거절을 정하지 않은 항목 수(보관된 쇼핑몰은 보관된 결정으로 센다)."""
+    auto_items, auto_guides = auto
+    items = sum(widgets.get(f"dec_{i.id}", "수락" if i.id in auto_items else "미검토") == "미검토" for i in page.items)
+    guides = sum(widgets.get(f"gdec_{g.image_id}", "수락" if g.image_id in auto_guides else "미검토") == "미검토" for g in page.image_guides)
+    return items + guides
+
+
+def marketplace_section(mode: str) -> None:
+    """④ 위: 같은 상품을 다른 쇼핑몰용으로도 만들고, 쇼핑몰을 오가며 검수하고, 차이를 표로 본다."""
+    markets, current = CFG["marketplaces"], ss.product.marketplace
+    made = [current] + [m for m in ss.get("workspaces", {}) if m != current]
+
+    def label(mid: str) -> str:
+        return f"{markets[mid]['name']} ({CFG['countries'][markets[mid]['country']]['name']})"
+
+    st.subheader("🌐 여러 쇼핑몰용으로 만들기")
+    st.caption("같은 상품 자료로 다른 쇼핑몰용 결과를 추가로 만듭니다. 쇼핑몰마다 등록 칸 구성·글자 수 한도·금지 표현·디자인 형식이 달라서 결과도 따로 만들고 따로 검수합니다.")
+    if len(made) > 1:
+        ordered = sorted(made, key=list(markets).index)
+        ss.ws_choice = current                      # 선택 칸이 실제 상태와 어긋나지 않게 먼저 맞춘다
+        st.radio("지금 보는 쇼핑몰", ordered, format_func=label, key="ws_choice", horizontal=True, on_change=switch_workspace,
+                 help="고르면 아래 ④ 검수와 ⑤ 내보내기가 그 쇼핑몰 것으로 바뀝니다. 검수 결정과 고친 문구는 쇼핑몰별로 보관됩니다.")
+        entries = []
+        for mid in ordered:
+            if mid == current:
+                widgets = {k: ss[k] for k in ss.keys() if k.startswith(("dec_", "gdec_"))}
+                page, auto = ss.page, ss.get("auto_accepted")
+            else:
+                snap = ss.workspaces[mid]
+                page, widgets, auto = snap["page"], snap["widgets"], snap.get("auto_accepted")
+            if auto is None:                       # 아직 한 번도 화면에 올리지 않은 쇼핑몰은 여기서 자동 수락을 계산한다
+                product = ss.product if mid == current else ss.workspaces[mid]["product"]
+                auto = refine.auto_decisions(page, full_review(page, ss.extraction, risk_rules_for(product.country, product.category), product))
+            entries.append((markets[mid], page, pending_count(page, widgets, auto)))
+        with st.expander(f"쇼핑몰별 차이 보기 ({len(ordered)}곳)", expanded=True):
+            st.dataframe(compare_rows(entries), hide_index=True, width="stretch")
+            st.caption("내려받기(⑤)는 지금 보는 쇼핑몰 것만 나옵니다. 다른 쇼핑몰 것은 위에서 전환한 뒤 받으세요. "
+                       "직접 올린 교체 이미지와 표로 고친 지시서는 전환할 때 결과에 합쳐집니다.")
+
+    available = [m for m in markets if m not in made]
+    if mode == "demo":
+        ready = pipeline.demo_marketplaces()
+        waiting = [label(m) for m in available if m not in ready]
+        available = [m for m in available if m in ready]
+        if waiting:
+            st.caption("데모 모드에는 예시가 준비된 쇼핑몰만 나옵니다. 실제 AI 호출 모드에서는 " + ", ".join(waiting) + " 도 만들 수 있습니다.")
+    if not available:
+        return
+    c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
+    targets = c1.multiselect("추가로 만들 쇼핑몰", available, format_func=label, key="ws_targets")
+    if mode == "live":
+        st.caption("쇼핑몰 하나에 AI 호출 2~7회가 더 듭니다(시험 실행 기준 약 $0.7~1.5, 4~8분). 다른 나라 쇼핑몰은 전략 추천 1회가 추가됩니다.")
+    if c2.button("선택한 쇼핑몰용 만들기", disabled=not targets, width="stretch"):
+        save_workspace()
+        base = ss.workspaces[current]
+        last, failed = current, None
+        for mid in targets:
+            if generate_for(mid, base, mode):
+                save_workspace()
+                last = mid
+            else:
+                failed = mid
+                break
+        load_workspace(last)
+        ss.pop("ws_targets", None)
+        if failed:
+            ss.ws_error = f"{label(failed)} 생성이 중간에 멈췄습니다. 위 오류를 확인한 뒤 다시 시도하세요."
+        else:
+            st.rerun()
+    if ss.get("ws_error"):
+        st.error(ss.pop("ws_error"))
 
 
 # ── ④ 생성 결과 검수 ─────────────────────────────────────────
@@ -1078,6 +1243,7 @@ if "strategy" in ss:
         step_strategy(mode)
 if "page" in ss:
     st.divider()
+    marketplace_section(mode)
     step_review()
     st.divider()
     step_export()
